@@ -32,7 +32,7 @@ build_app() {
     local plist="$app/Info.plist"
     if [[ "$platform" = macOS ]]; then
         plist="$app/Contents/Info.plist"
-        lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Mochi"
+        lipo "$app/Contents/MacOS/Mochi" -verify_arch arm64 x86_64
         codesign --verify --strict --verbose=2 "$app"
     fi
     test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$version"
