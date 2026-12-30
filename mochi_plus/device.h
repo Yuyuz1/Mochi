@@ -143,6 +143,10 @@ void command(const String &cmd,bool wireless){
   else if(cmd.startsWith("CITY ")){
     loadClockCity(cmd.c_str()+5);
     if(mode=="clock" && hasWeather())dirty=true;
+  }else if(cmd.startsWith("CLOCK ")){
+    // Mobile clock updates must not take over the Windows audio/weather link.
+    long epoch;int z;char extra;
+    if(sscanf(cmd.c_str(),"CLOCK %ld %d %c",&epoch,&z,&extra)==2)setClock(epoch,z);
   }else if(cmd.startsWith("SYNC ")){
     long epoch;int z;char extra;
     if(sscanf(cmd.c_str(),"SYNC %ld %d %c",&epoch,&z,&extra)!=2 || z< -720 || z>840 || epoch<1609459200L)return;

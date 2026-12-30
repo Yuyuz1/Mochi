@@ -20,6 +20,9 @@ int offsetM=0, temp10=0, weatherCode=0;
 uint8_t mood=0;
 uint32_t faceStart=0,lastFaceFrame=0,faceFrames=0;
 uint32_t lastSync=0, lastWeather=0, pairStart=0;
+// The passkey is local to the panel. Never include it in deviceState().
+uint32_t blePasskey=0;
+bool blePrompt=false;
 FocusTimer focusTimer;
 bool focusNotice=false;
 uint32_t focusAlert=0;
@@ -75,16 +78,26 @@ void setHome(const String &v){
   homePage=v;
   prefs.putString("home",v);
 }
-void setLamp(int n){
-  brightness=constrain(n,0,100);
-  int pwm=(brightness*255+50)/100;
+void refreshLamp(){
+  const int level=blePrompt && brightness<30 ? 30 : brightness;
+  int pwm=(level*255+50)/100;
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   ledcWrite(PIN_BL,pwm);
 #else
   ledcWrite(0,pwm);
 #endif
+}
+void setLamp(int n){
+  brightness=constrain(n,0,100);
+  refreshLamp();
   // A temporary screen-off must never turn a reboot into a black screen.
   if(brightness && prefs.getUChar("light",78)!=brightness)prefs.putUChar("light",brightness);
+}
+void showBlePrompt(bool visible,uint32_t code=0){
+  if(visible==blePrompt && blePasskey==code)return;
+  blePrompt=visible;blePasskey=code;
+  refreshLamp();
+  dirty=true;
 }
 void setClock(long epoch,int tz){
   if(epoch<1609459200L || tz< -720 || tz>840)return;
@@ -120,7 +133,28 @@ void drawPair(){
   printAt(18,115,"02  PASSWORD",1,MUTED);printAt(18,132,passphrase,2,WHITE);
   printAt(18,171,"03  OPEN IN BROWSER",1,MUTED);printAt(18,189,"192.168.4.1",3,MINT);
 }
+void drawBlePrompt(){
+  enum {BG, WHITE, MUTED, MINT, CARD};
+  palette[BG]=Lake::rgb(15,20,29);palette[WHITE]=Lake::rgb(244,247,252);
+  palette[MUTED]=Lake::rgb(158,173,195);palette[MINT]=Lake::rgb(117,224,200);
+  palette[CARD]=Lake::rgb(30,39,53);
+  frame.fillScreen(BG);
+  printAt(18,16,"Mochi",2,WHITE);
+  printAt(166,21,"BLUETOOTH",1,MINT);
+  frame.drawFastHLine(18,44,204,MUTED);
+  printAt(18,66,"PAIRING CODE",1,MUTED);
+  frame.fillRoundRect(12,86,216,70,12,CARD);
+  char digits[7];
+  snprintf(digits,sizeof digits,"%06lu",(unsigned long)blePasskey);
+  printAt(33,104,digits,5,MINT);
+  printAt(18,178,"Enter on your",2,WHITE);
+  printAt(18,202,"phone or computer",2,WHITE);
+}
 void paint(){
+  if(blePrompt){
+    if(dirty){dirty=false;drawBlePrompt();pushPalette();}
+    return;
+  }
   static time_t lastMinute=-1;
   static uint32_t lastSeconds=0;
   const time_t local=time(nullptr)+(time_t)offsetM*60;

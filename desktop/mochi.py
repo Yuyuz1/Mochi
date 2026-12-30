@@ -164,10 +164,12 @@ class Hub:
         self.local_config = {}
         self.place_event = threading.Event()
         self.connected = False
-        self.transport = 'usb' if port else 'auto'
-        self.busy_port = None
+        self.transport = 'usb'
         self.revision = 0
-        self.reconnect = threading.Event()
+        self.connection_lock = threading.Lock()
+        self.event_revision = None
+        self.request = None
+        self.pin_request = None
         self.bridge = threading.Thread(target=self.connection_loop, daemon=True)
         self.music = Music(self.set, self.stop)
         self.music_thread = threading.Thread(target=self.music.run, daemon=True)
@@ -179,8 +181,8 @@ class Hub:
             config = json.loads(LOCAL.read_text(encoding='utf-8-sig'))
             if isinstance(config, dict):
                 self.local_config = config
-                if not port and config.get('transport') in ('auto', 'usb', 'ble'):
-                    self.transport = config['transport']
+                if not port and config.get('transport') == 'ble':
+                    self.transport = 'ble'
                 if isinstance(config.get('city'), str):
                     self.place = config['city']
                 if config.get('location') in ('windows', 'ip'):
@@ -189,6 +191,9 @@ class Hub:
             pass
 
     def set(self, key, value):
+        if key in ('status', 'signal') and threading.current_thread() is self.bridge:
+            self.notices.put(('connection_event', (self.event_revision, key, value)))
+            return
         if key == 'device':
             self.device_music = value.get('mode') == 'music' and value.get('bands') == BAND_COUNT
             self.focus_running = value.get('focus', {}).get('status') == 'running'
@@ -228,21 +233,78 @@ class Hub:
         self.bridge.start()
         threading.Thread(target=self.weather_loop, daemon=True).start()
 
+    def request_connection(self, transport, action=None, target=None):
+        # Publish a single immutable request. A new click invalidates any in-flight
+        # operation, including a scan or the Windows pairing dialog.
+        with self.connection_lock:
+            self.connected = False
+            self.transport = transport
+            self.request = (action, target)
+            self.revision += 1
+
     def retry_connection(self):
-        self.busy_port = None
-        self.revision += 1
-        self.reconnect.set()
+        if self.transport == 'usb':
+            self.request_connection('usb')
+
+    def search_ble(self):
+        if self.transport == 'ble':
+            self.request_connection('ble', 'scan')
+
+    def select_ble(self, target):
+        if self.transport == 'ble':
+            self.request_connection('ble', 'connect', target)
+
+    def disconnect_ble(self):
+        if self.transport == 'ble':
+            self.request_connection('ble')
+
+    async def request_pin(self):
+        """Ask Qt for a transient code. Notifications only carry an opaque token."""
+        token = object()
+        revision = self.event_revision
+        future = asyncio.get_running_loop().create_future()
+        with self.connection_lock:
+            if not self.active(revision) or self.transport != 'ble':
+                return None
+            self.pin_request = (revision, token, future)
+        self.set('ble_pin', (revision, token))
+        try:
+            return await future
+        finally:
+            with self.connection_lock:
+                if self.pin_request and self.pin_request[1] is token:
+                    self.pin_request = None
+            self.set('ble_pin_end', token)
+
+    def submit_pin(self, token, code):
+        if not isinstance(code, str) or len(code) != 6 or not code.isascii() or not code.isdecimal():
+            return False
+        with self.connection_lock:
+            if not self.pin_request or self.pin_request[1] is not token:
+                return False
+            revision, _, future = self.pin_request
+            if not self.active(revision) or future.done():
+                return False
+            self.pin_request = None
+
+        def deliver():
+            if self.active(revision) and not future.done():
+                future.set_result(code)
+        try:
+            future.get_loop().call_soon_threadsafe(deliver)
+            return True
+        except RuntimeError:
+            return False
 
     def set_transport(self, value):
-        if value not in ('auto', 'usb', 'ble'):
+        if value not in ('usb', 'ble'):
             return
-        self.transport = value
+        self.request_connection(value)
         self.local_config['transport'] = value
         try:
             save_config(LOCAL, self.local_config)
         except OSError:
             self.set('status', '连接偏好仅本次生效')
-        self.retry_connection()
 
     @property
     def city_label(self):
@@ -328,29 +390,34 @@ class Hub:
     def active(self, revision):
         return not self.stop.is_set() and self.revision == revision
 
-    async def connect_ble(self, revision):
+    async def cancellable(self, operation, revision):
+        task = asyncio.create_task(operation)
+        try:
+            while not task.done() and self.active(revision):
+                await asyncio.wait([task], timeout=.1)
+            if self.active(revision):
+                return await task
+        finally:
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def connect_ble(self, revision, target):
         link = wireless.BleLink(self)
         try:
-            task = asyncio.create_task(link.open())
-            try:
-                while not task.done() and self.active(revision):
-                    await asyncio.wait([task], timeout=.15)
+            await self.cancellable(link.open(target), revision)
+            for attempt in range(2):
                 if not self.active(revision):
                     return
-                await task
-            finally:
-                if not task.done():
-                    task.cancel()
-                    await asyncio.gather(task, return_exceptions=True)
-            for attempt in range(2):
                 await link.send('HELLO')
                 if await link.read(1.8) == HANDSHAKE:
                     break
             else:
-                raise ConnectionError('请重新用 USB 绑定小屏')
+                raise ConnectionError('小屏未响应，请重新选择或用 USB 绑定')
             if self.active(revision):
                 self.connected = True
                 self.set('status', '蓝牙已连接')
+                self.set('ble_ready', revision)
                 await self.session(link, revision)
         finally:
             self.connected = False
@@ -371,41 +438,42 @@ class Hub:
                 await self.session(link, revision)
 
     async def manage_connections(self):
-        usb_retry = 0
         while not self.stop.is_set():
-            self.reconnect.clear()
-            revision, preference = self.revision, self.transport
-            using_usb = False
-            retry = 1.6
+            with self.connection_lock:
+                revision, preference = self.revision, self.transport
+                self.event_revision = revision
+                action, target = self.request or (None, None)
+                self.request = None
+            if preference == 'ble' and not action:
+                # Bluetooth is idle until a click. Never poll USB or reuse a
+                # previous scan or selection, even after a failed connection.
+                while self.active(revision):
+                    await asyncio.sleep(.1)
+                continue
             try:
-                if preference != 'ble' and (preference == 'usb' or time.monotonic() >= usb_retry):
-                    try:
-                        port = choose_port(self.port)
-                    except ConnectionError:
-                        if preference == 'usb':
-                            raise
-                    else:
-                        using_usb = True
-                        self.busy_port = port
-                        await self.connect_usb(port, revision)
-                if not using_usb and self.active(revision):
-                    await self.connect_ble(revision)
-                retry = 0
+                if preference == 'usb':
+                    await self.connect_usb(choose_port(self.port), revision)
+                elif action == 'scan':
+                    devices = await self.cancellable(wireless.scan(), revision)
+                    if self.active(revision):
+                        self.set('ble_devices', (revision, devices))
+                elif action == 'connect':
+                    await self.connect_ble(revision, target)
             except Exception as exc:
                 # Never echo raw WinRT errors or provisioning responses to the UI.
                 if self.active(revision):
-                    if using_usb and preference == 'auto':
-                        usb_retry = time.monotonic() + 5
-                        retry = .3
                     if isinstance(exc, ConnectionError):
                         notice = str(exc)
                     elif isinstance(exc, ImportError):
                         notice = '请安装蓝牙组件或使用 USB'
-                    elif using_usb or preference == 'usb':
+                    elif preference == 'usb':
                         notice = '串口不可用，正在重试…'
                     else:
-                        notice = '蓝牙不可用，请检查后重试'
-                    self.set('status', notice)
+                        notice = '请检查蓝牙后重新搜索小屏'
+                    if preference == 'ble':
+                        self.set('ble_error', (revision, notice))
+                    else:
+                        self.set('status', notice)
             finally:
                 self.connected = False
                 self.finish_upload()
@@ -413,30 +481,19 @@ class Hub:
                 self.set('signal', None)
                 while not self.cmd.empty():
                     self.cmd.get_nowait()
-            while self.active(revision) and retry > 0:
-                await asyncio.sleep(.1)
-                retry -= .1
-            if self.reconnect.is_set():
-                usb_retry = 0
+            if preference == 'usb':
+                for _ in range(16):
+                    if not self.active(revision):
+                        break
+                    await asyncio.sleep(.1)
 
     async def session(self, link, revision):
         last_weather = None
         info = weather_due = audio_due = sync_due = 0
-        probe_due = time.monotonic() + 2
         has_signal = False
         last_reply = time.monotonic()
         while self.active(revision):
             now = time.monotonic()
-            if link.wireless and self.transport == 'auto' and now >= probe_due and not self.upload:
-                probe_due = now + 2
-                try:
-                    candidate = choose_port(self.port)
-                except ConnectionError:
-                    self.busy_port = None
-                else:
-                    # A busy serial port should not repeatedly break a healthy BLE session.
-                    if candidate != self.busy_port:
-                        return
             if now >= sync_due:
                 await link.send(sync_packet())
                 sync_due = now + 2
@@ -504,7 +561,7 @@ class Hub:
                 elif message == 'PHOTO ERROR':
                     self.set('upload', (-1, '小屏正在接收图片，请稍后重试'))
             elif now - last_reply > 10:
-                raise ConnectionError('小屏没有响应，正在重连…')
+                raise ConnectionError('小屏未响应，请重新选择' if link.wireless else '小屏没有响应，正在重连…')
 
 
 if __name__ == '__main__':

@@ -1,4 +1,5 @@
 """Offline protocol checks. Only synthetic data, an in-memory BLE peer and temp files."""
+import asyncio
 from pathlib import Path
 import struct
 import sys
@@ -164,7 +165,10 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
         self.link = wireless.BleLink(self.hub)
         self.device = SimpleNamespace(address=ADDRESS.lower())
         self.scanner = AsyncMock()
-        self.scanner.find_device_by_filter.return_value = self.device
+        self.target = wireless.Device(self.device, ADDRESS, -68)
+        pairing = patch.object(wireless, 'pair_windows', new_callable=AsyncMock)
+        self.pair = pairing.start()
+        self.addCleanup(pairing.stop)
         self.client = AsyncMock(mtu_size=247, is_connected=True)
         self.client.read_gatt_char.return_value = bytearray(SALT)
         self.factory = Mock(return_value=self.client)
@@ -176,15 +180,29 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
         self.binding = binding.start()
         self.addCleanup(binding.stop)
 
-    async def test_scanner_filter_and_notifications(self):
-        await self.link.open()
-        scan = self.scanner.find_device_by_filter.call_args
-        self.assertEqual(scan.kwargs['service_uuids'], [wireless.SERVICE])
-        match = scan.args[0]
-        adv = SimpleNamespace(service_uuids=[wireless.SERVICE], rssi=-68)
-        self.assertFalse(match(SimpleNamespace(address='02:00:00:00:00:01'), adv))
-        self.assertFalse(match(self.device, SimpleNamespace(service_uuids=[])))
-        self.assertTrue(match(self.device, adv))
+    async def test_discovery_only_lists_mochi_devices_in_signal_order(self):
+        other = SimpleNamespace(address='02:00:00:00:00:01', name='Mochi-0001')
+        junk = SimpleNamespace(address='02:00:00:00:00:02', name='Mochi')
+        self.scanner.discover.return_value = {
+            'alpha': (self.device, SimpleNamespace(service_uuids=[wireless.SERVICE], rssi=-68)),
+            'beta': (other, SimpleNamespace(service_uuids=[wireless.SERVICE.upper()], rssi=-54)),
+            'gamma': (junk, SimpleNamespace(service_uuids=[], rssi=-12)),
+        }
+        results = await wireless.scan(3)
+        self.scanner.discover.assert_awaited_once_with(
+            timeout=3, return_adv=True, service_uuids=[wireless.SERVICE])
+        self.assertEqual([d.device for d in results], [other, self.device])
+        self.assertEqual([d.name for d in results], ['Mochi', 'Mochi'])
+        self.assertEqual(results[1], self.target)
+        self.pair.assert_not_awaited()
+        self.binding.assert_not_called()
+        self.factory.assert_not_called()
+
+    async def test_selected_usb_bound_link_and_notifications(self):
+        await self.link.open(self.target)
+        self.scanner.discover.assert_not_awaited()
+        self.pair.assert_not_awaited()
+        self.assertIs(self.factory.call_args.args[0], self.device)
         self.hub.set.assert_any_call('signal', -68)
         self.client.start_notify.assert_awaited_once_with(wireless.TX, self.link.on_message)
         self.client.read_gatt_char.assert_awaited_once_with(wireless.SALT, use_cached=False)
@@ -200,7 +218,7 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.link.channel)
 
     async def test_notification_queue_is_bounded_and_ordered(self):
-        await self.link.open()
+        await self.link.open(self.target)
         capacity = self.link.inbox.maxsize
         self.assertGreater(capacity, 0)
         for i in range(capacity + 2):
@@ -215,7 +233,7 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
     async def test_writes_use_negotiated_size_and_response_mode(self):
         for mtu, size in ((23, 19), (100, 96), (512, 243)):
             self.client.mtu_size = mtu
-            await self.link.open()
+            await self.link.open(self.target)
             self.assertEqual(self.link.size, size)
             for i, text in enumerate(('CITY '+'a5'*400, 'FACE 3', 'BANDS '+'01'*16), start=1):
                 write = self.client.write_gatt_char
@@ -228,22 +246,84 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(panel_read(blocks, i), text)
             await self.link.close()
 
-    async def test_missing_binding_or_device(self):
-        self.binding.return_value = None
-        with self.assertRaises(ConnectionError):
-            await self.link.open()
-        self.scanner.find_device_by_filter.assert_not_awaited()
-        self.binding.return_value = (ADDRESS, KEY)
-        self.scanner.find_device_by_filter.return_value = None
-        with self.assertRaises(ConnectionError):
-            await self.link.open()
+    async def test_only_selected_device_with_same_address_can_open(self):
+        for bad in (None, ADDRESS, wireless.Device(self.device, '02:00:00:00:12:34', -68)):
+            with self.assertRaises(ConnectionError):
+                await self.link.open(bad)
+        self.scanner.discover.assert_not_awaited()
         self.factory.assert_not_called()
+        self.pair.assert_not_awaited()
+
+    async def test_unbound_or_other_address_uses_paired_characteristics(self):
+        self.client.services = Mock()
+        self.client.read_gatt_char.return_value = bytearray(b'MOCHI 4')
+        for binding, mtu in [(None, 23), (('02:00:00:00:12:34', KEY), 247)]:
+            self.client.reset_mock()
+            self.pair.reset_mock()
+            self.client.mtu_size = mtu
+            self.binding.return_value = binding
+            await self.link.open(self.target)
+            self.pair.assert_awaited_once_with(ADDRESS, self.hub.request_pin)
+            self.client.read_gatt_char.assert_awaited_once_with(wireless.PAIRED_RX, use_cached=False)
+            self.client.start_notify.assert_awaited_once_with(wireless.PAIRED_TX, self.link.on_message)
+            for command in ('HELLO', 'PHOTO DATA ' + '12'*300, 'BANDS ' + 'ff'*16):
+                self.client.write_gatt_char.reset_mock()
+                await self.link.send(command)
+                writes = self.client.write_gatt_char.await_args_list
+                blocks = [c.args[1] for c in writes]
+                self.assertEqual(b''.join(b[1:] for b in blocks), command.encode('ascii'))
+                for i, block in enumerate(blocks):
+                    self.assertLessEqual(len(block), min(244, mtu - 3))
+                    self.assertEqual(block[0], i | (128 if i == len(blocks)-1 else 0))
+                    self.assertEqual(writes[i], call(wireless.PAIRED_RX, block, response=True))
+            for block in (b'\x81stale', b'\x00partial', b'\x82gap', b'\x80\xff', b'\x00MOCHI', b'\x81 4'):
+                self.link.on_message(None, block)
+            self.assertEqual(await self.link.read(.05), 'MOCHI 4')
+            self.assertTrue(self.link.inbox.empty())
+            await self.link.close()
+            self.client.stop_notify.assert_awaited_once_with(wireless.PAIRED_TX)
+        self.scanner.discover.assert_not_awaited()
+
+    async def test_old_firmware_declined_pair_or_incorrect_reply_never_writes(self):
+        self.binding.return_value = None
+        self.client.services = Mock()
+        for char, error, hello in [(None, None, b''), (True, TimeoutError, b''),
+                                   (True, PermissionError, b''), (True, None, b'MOCHI 3')]:
+            self.client.services.get_characteristic.return_value = char
+            self.pair.side_effect = error
+            self.client.read_gatt_char.return_value = hello
+            with self.assertRaises(ConnectionError):
+                await self.link.open(self.target)
+            self.client.write_gatt_char.assert_not_awaited()
+            self.client.start_notify.assert_not_awaited()
+            await self.link.close()
+        self.assertEqual(self.pair.await_count, 3)
+
+    async def test_disconnect_cancels_pending_pairing(self):
+        self.binding.return_value = None
+        self.client.services = Mock()
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+        async def wait(*args):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+        self.pair.side_effect = wait
+        attempt = asyncio.create_task(self.link.open(self.target))
+        await asyncio.wait_for(started.wait(), 1)
+        self.client.is_connected = False
+        with self.assertRaisesRegex(ConnectionError, '断开'):
+            await asyncio.wait_for(attempt, 1)
+        self.assertTrue(cancelled.is_set())
+        self.client.start_notify.assert_not_awaited()
         await self.link.close()
 
     async def test_invalid_session_can_be_closed(self):
         self.client.read_gatt_char.return_value = b''
         with self.assertRaises(ConnectionError):
-            await self.link.open()
+            await self.link.open(self.target)
         self.link.on_message(None, b'not ready')
         self.assertTrue(self.link.inbox.empty())
         self.client.stop_notify.side_effect = OSError
@@ -254,7 +334,7 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.link.client)
 
     async def test_failed_write_and_disconnect(self):
-        await self.link.open()
+        await self.link.open(self.target)
         self.client.write_gatt_char.side_effect = OSError
         with self.assertRaises(OSError):
             await self.link.send('INFO')
@@ -264,6 +344,113 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
         await self.link.close()
         self.client.stop_notify.assert_not_awaited()
         self.client.disconnect.assert_awaited_once()
+
+
+class WindowsPairingTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.completed = asyncio.Event()
+        self.deferral = Mock()
+        self.deferral.complete.side_effect = self.completed.set
+        self.args = Mock(pairing_kind=4)
+        self.args.get_deferral.return_value = self.deferral
+        self.custom = Mock()
+        self.custom.add_pairing_requested.return_value = 42
+        self.custom.pair_with_protection_level_async = AsyncMock(side_effect=self.ceremony)
+        self.pairing = SimpleNamespace(is_paired=False, custom=self.custom)
+        self.device = SimpleNamespace(device_information=SimpleNamespace(id='panel'), close=Mock())
+        self.create = AsyncMock(return_value=self.device)
+        self.info = AsyncMock(return_value=SimpleNamespace(pairing=self.pairing))
+        self.status = 0
+        bt = SimpleNamespace(BluetoothLEDevice=SimpleNamespace(from_bluetooth_address_async=self.create))
+        kinds = SimpleNamespace(DevicePairingProtectionLevel=SimpleNamespace(ENCRYPTION_AND_AUTHENTICATION=3),
+                                DeviceInformation=SimpleNamespace(create_from_id_async=self.info),
+                                DevicePairingKinds=SimpleNamespace(PROVIDE_PIN=4),
+                                DevicePairingResultStatus=SimpleNamespace(PAIRED=0, ALREADY_PAIRED=1,
+                                                                       AUTHENTICATION_TIMEOUT=3))
+        modules = patch.dict(sys.modules, {'winrt.windows.devices.bluetooth': bt,
+                                           'winrt.windows.devices.enumeration': kinds})
+        modules.start()
+        self.addCleanup(modules.stop)
+
+    async def ceremony(self, kind, level):
+        handler = self.custom.add_pairing_requested.call_args.args[0]
+        # WinRT may invoke the callback on a separate system thread.
+        await asyncio.to_thread(handler, None, self.args)
+        await asyncio.wait_for(self.completed.wait(), 1)
+        return SimpleNamespace(status=self.status)
+
+    def assert_cleanup(self):
+        self.deferral.complete.assert_called_once()
+        self.custom.remove_pairing_requested.assert_called_once_with(42)
+        self.device.close.assert_called_once()
+
+    async def test_provide_pin_accepts_leading_zeros_once(self):
+        await wireless.pair_windows(ADDRESS, AsyncMock(return_value='003012'))
+        self.create.assert_awaited_once_with(0x02000000ABCD)
+        self.info.assert_awaited_once_with('panel')
+        self.custom.pair_with_protection_level_async.assert_awaited_once_with(4, 3)
+        self.args.accept_with_pin.assert_called_once_with('003012')
+        self.assert_cleanup()
+
+    async def test_existing_windows_pairing_skips_prompt(self):
+        self.pairing.is_paired = True
+        request = AsyncMock()
+        await wireless.pair_windows(ADDRESS, request)
+        request.assert_not_awaited()
+        self.custom.add_pairing_requested.assert_not_called()
+        self.device.close.assert_called_once()
+
+    async def test_invalid_or_declined_code_is_not_sent(self):
+        for code in ('123', '１２３４５６', None):
+            self.custom.reset_mock()
+            self.deferral.reset_mock()
+            self.device.close.reset_mock()
+            self.completed.clear()
+            self.status = 2
+            with self.assertRaises(ConnectionError):
+                await wireless.pair_windows(ADDRESS, AsyncMock(return_value=code))
+            self.args.accept_with_pin.assert_not_called()
+            self.assert_cleanup()
+
+    async def test_timeout_declines_and_closes_deferral(self):
+        self.status = 2
+        with self.assertRaisesRegex(ConnectionError, '超时'):
+            await wireless.pair_windows(ADDRESS, AsyncMock(side_effect=asyncio.TimeoutError()))
+        self.args.accept_with_pin.assert_not_called()
+        self.assert_cleanup()
+
+    async def test_cancel_while_typing_releases_deferral_once(self):
+        typing = asyncio.Event()
+        async def wait():
+            typing.set()
+            await asyncio.Event().wait()
+        task = asyncio.create_task(wireless.pair_windows(ADDRESS, wait))
+        await asyncio.wait_for(typing.wait(), 1)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.args.accept_with_pin.assert_not_called()
+        self.assert_cleanup()
+
+    async def test_os_timeout_cancels_prompt(self):
+        typing = asyncio.Event()
+        stopped = asyncio.Event()
+        async def wait():
+            typing.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+        async def timeout(*args):
+            self.custom.add_pairing_requested.call_args.args[0](None, self.args)
+            await asyncio.wait_for(typing.wait(), 1)
+            return SimpleNamespace(status=3)
+        self.custom.pair_with_protection_level_async.side_effect = timeout
+        with self.assertRaisesRegex(ConnectionError, '超时'):
+            await wireless.pair_windows(ADDRESS, wait)
+        self.assertTrue(stopped.is_set())
+        self.args.accept_with_pin.assert_not_called()
+        self.assert_cleanup()
 
 
 if __name__ == '__main__':

@@ -1,0 +1,39 @@
+name: Companion protocols
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'release/**']
+    paths:
+      - 'android/**'
+      - 'apple/**'
+      - 'tools/preview.py'
+      - 'mochi_plus/**'
+      - '.github/workflows/protocols.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'apple/**'
+      - 'tools/preview.py'
+      - 'mochi_plus/**'
+      - '.github/workflows/protocols.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  protocols:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exercise Swift BLE frames and the loopback panel
+        run: |
+          swiftc -swift-version 5 -parse-as-library -DPROTOCOL_TESTS \
+            apple/Sources/{Protocol,BluetoothProtocol,PanelAPI}.swift \
+            apple/Tests/ProtocolTests.swift -o "$RUNNER_TEMP/mochi-protocol"
+          python3 apple/Tests/preview_test.py "$RUNNER_TEMP/mochi-protocol"
+      - name: Exercise Android BLE frames and the loopback panel
+        run: python3 android/test.py

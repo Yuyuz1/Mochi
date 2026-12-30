@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Mochi" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#141416</item>
+        <item name="android:statusBarColor">#141416</item>
+        <item name="android:navigationBarColor">#141416</item>
+        <item name="android:colorAccent">#FAFAFA</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+</resources>

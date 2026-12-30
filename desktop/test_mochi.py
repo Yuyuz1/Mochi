@@ -72,7 +72,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(change.stop)
         # If an unmocked I/O path is introduced it must fail before touching the host.
         for module, attr in ((mochi.serial, 'Serial'), (mochi.list_ports, 'comports'),
-                             (mochi.wireless, 'BleLink'), (mochi.wireless, 'remember'),
+                             (mochi.wireless, 'BleLink'), (mochi.wireless, 'remember'), (mochi.wireless, 'scan'),
                              (sources, 'urlopen'), (sources.subprocess, 'check_output'),
                              (music, 'OutputMeter')):
             guard = patch.object(module, attr, side_effect=AssertionError(f'Unexpected I/O: {attr}'))
@@ -181,36 +181,40 @@ class Tests(unittest.IsolatedAsyncioTestCase):
     def test_preference_and_manual_retry(self):
         mochi.LOCAL.write_text('{"city":"上海","location":"windows","other":9}', encoding='utf-8')
         hub = mochi.Hub(None)
-        self.assertEqual(hub.transport, 'auto')
-        for value in ('ble', 'usb', 'auto', 'ble'):
+        self.assertEqual(hub.transport, 'usb')
+        for value in ('ble', 'usb', 'ble'):
             old_revision = hub.revision
-            hub.reconnect.clear()
             hub.set_transport(value)
             self.assertEqual(hub.transport, value)
             self.assertFalse(hub.active(old_revision))
-            self.assertTrue(hub.reconnect.is_set())
             self.assertEqual(mochi.Hub(None).transport, value)
         saved = json.loads(mochi.LOCAL.read_text('utf-8'))
         self.assertEqual(saved, dict(city='上海', location='windows', other=9, transport='ble'))
         self.assertEqual(mochi.Hub('COM7').transport, 'usb')
         revision = hub.revision
-        hub.reconnect.clear()
-        hub.set_transport('invalid')
-        self.assertEqual((hub.revision, hub.transport), (revision, 'ble'))
-        self.assertFalse(hub.reconnect.is_set())
+        for invalid in ('auto', 'invalid'):
+            hub.set_transport(invalid)
         hub.retry_connection()
-        self.assertFalse(hub.active(revision))
-        self.assertTrue(hub.reconnect.is_set())
+        self.assertEqual((hub.revision, hub.transport), (revision, 'ble'))
         self.assertEqual(json.loads(mochi.LOCAL.read_text('utf-8')), saved)
+
+    def test_legacy_auto_setting_migrates_in_memory_only(self):
+        raw = '{"transport":"auto","city":"上海"}'
+        mochi.LOCAL.write_text(raw, encoding='utf-8')
+        hub = mochi.Hub(None)
+        self.assertEqual(hub.transport, 'usb')
+        self.assertEqual(mochi.LOCAL.read_text('utf-8'), raw)
+        hub.search_ble()
+        hub.select_ble(object())
+        self.assertEqual(hub.revision, 0)
 
     def test_preference_save_failure_is_temporary(self):
         hub = mochi.Hub(None)
         with patch.object(mochi, 'save_config', side_effect=PermissionError):
             hub.set_transport('ble')
         self.assertEqual(hub.transport, 'ble')
-        self.assertTrue(hub.reconnect.is_set())
         self.assertEqual(hub.notices.get_nowait()[0], 'status')
-        self.assertEqual(mochi.Hub(None).transport, 'auto')
+        self.assertEqual(mochi.Hub(None).transport, 'usb')
 
     async def test_usb_binding_is_optional(self):
         for response, error, expected in [(b'BOUND test\n', None, True), (b'NO BLE\n', None, False),
@@ -233,77 +237,143 @@ class Tests(unittest.IsolatedAsyncioTestCase):
     async def test_bluetooth_handshake_retry_and_cleanup(self):
         for valid in (False, True):
             hub = mochi.Hub(None)
+            target = object()
             link = AsyncMock()
             link.read.side_effect = ['', 'MOCHI 4' if valid else '']
             with patch.object(mochi.wireless, 'BleLink', return_value=link), \
                     patch.object(hub, 'session', new_callable=AsyncMock) as session:
                 if valid:
-                    await hub.connect_ble(hub.revision)
+                    await hub.connect_ble(hub.revision, target)
                     session.assert_awaited_once_with(link, hub.revision)
                     self.assertEqual(dict(hub.notices.queue)['status'], '蓝牙已连接')
                 else:
                     with self.assertRaises(ConnectionError):
-                        await hub.connect_ble(hub.revision)
+                        await hub.connect_ble(hub.revision, target)
                     session.assert_not_awaited()
+            link.open.assert_awaited_once_with(target)
             self.assertEqual(link.send.await_args_list, [call('HELLO'), call('HELLO')])
             link.close.assert_awaited_once()
             self.assertFalse(hub.connected)
 
-    async def test_transport_selection_and_disconnect_cleanup(self):
-        for mode, available, expected in [('auto', True, 'usb'), ('auto', False, 'ble'),
-                                          ('usb', True, 'usb'), ('ble', True, 'ble')]:
-            hub = mochi.Hub(None)
-            hub.transport = mode
-            hub.cmd.put('FACE 4')
-            def finish(*args):
-                hub.stop.set()
-            with patch.object(mochi, 'choose_port', return_value='COM7',
-                              side_effect=None if available else ConnectionError()) as choose, \
-                    patch.object(hub, 'connect_usb', side_effect=finish) as usb, \
-                    patch.object(hub, 'connect_ble', side_effect=finish) as ble:
-                await hub.manage_connections()
-            self.assertEqual(choose.called, mode != 'ble')
-            self.assertEqual((usb.await_count, ble.await_count), (expected == 'usb', expected == 'ble'))
-            self.assertTrue(hub.cmd.empty())
-            self.assertFalse(hub.connected)
-            self.assertEqual(dict(hub.notices.queue), {'device': {}, 'signal': None})
-
-    async def test_busy_usb_falls_back_only_in_auto(self):
-        for mode in ('usb', 'auto'):
-            hub = mochi.Hub(None)
-            hub.transport = mode
-            def failed_usb(*args):
-                if mode == 'usb':
-                    hub.stop.set()
-                raise OSError('busy')
-            with patch.object(mochi, 'choose_port', return_value='COM7'), \
-                    patch.object(hub, 'connect_usb', side_effect=failed_usb) as usb, \
-                    patch.object(hub, 'connect_ble', side_effect=lambda *_: hub.stop.set()) as ble, \
-                    patch.object(asyncio, 'sleep', new_callable=AsyncMock):
-                await hub.manage_connections()
-            usb.assert_awaited_once()
-            self.assertEqual(ble.await_count, int(mode == 'auto'))
-
-    async def test_bluetooth_yields_to_usb_only_in_auto(self):
-        for mode in ('auto', 'ble'):
-            hub = mochi.Hub(None)
-            hub.transport = mode
-            clock = Mock(wraps=time)
-            clock.monotonic.return_value = 20.
-            def replies():
-                clock.monotonic.return_value = 23.
-                yield ''
-            link = SessionLink(hub, replies(), wireless=True)
-            with patch.object(mochi, 'time', clock), patch.object(mochi, 'choose_port', return_value='COM7') as choose:
-                await hub.session(link, hub.revision)
-            self.assertEqual(choose.called, mode == 'auto')
-            self.assertEqual(hub.stop.is_set(), mode == 'ble')
-
-    async def test_busy_port_does_not_interrupt_bluetooth_until_replugged(self):
+    async def test_usb_always_retries_only_usb(self):
         hub = mochi.Hub(None)
-        hub.busy_port = 'COM7'
-        with patch.object(mochi, 'time', wraps=time) as clock, \
-                patch.object(mochi, 'choose_port', side_effect=['COM7', ConnectionError(), 'COM7']) as choose:
+        hub.cmd.put('FACE 4')
+        attempts = []
+        def connect(*args):
+            attempts.append(args)
+            if len(attempts) == 2:
+                hub.stop.set()
+            raise OSError('busy')
+        with patch.object(mochi, 'choose_port', return_value='COM7'), \
+                patch.object(hub, 'connect_usb', side_effect=connect), \
+                patch.object(hub, 'connect_ble') as ble, \
+                patch.object(asyncio, 'sleep', new_callable=AsyncMock):
+            await hub.manage_connections()
+        self.assertEqual(attempts, [('COM7', 0), ('COM7', 0)])
+        ble.assert_not_awaited()
+        mochi.wireless.scan.assert_not_called()
+        self.assertTrue(hub.cmd.empty())
+        self.assertFalse(hub.connected)
+
+    async def test_ble_waits_for_scan_and_selection_without_retry_or_usb_fallback(self):
+        mochi.LOCAL.write_text('{"transport":"ble"}', encoding='utf-8')
+        hub = mochi.Hub(None)
+        devices = [object(), object()]
+        def interrupted(*args):
+            raise ConnectionError('蓝牙已断开，请重新选择小屏')
+        with patch.object(mochi.wireless, 'scan', new_callable=AsyncMock, return_value=devices) as scan, \
+                patch.object(hub, 'connect_ble', side_effect=interrupted) as ble:
+            worker = asyncio.create_task(hub.manage_connections())
+            try:
+                await asyncio.sleep(.15)
+                scan.assert_not_awaited()
+                ble.assert_not_awaited()
+                hub.search_ble()
+                await asyncio.sleep(.25)
+                scan.assert_awaited_once()
+                ble.assert_not_awaited()
+                self.assertEqual(dict(hub.notices.queue)['ble_devices'], (hub.revision, devices))
+                hub.select_ble(devices[1])
+                await asyncio.sleep(.3)
+                ble.assert_awaited_once_with(hub.revision, devices[1])
+                scan.assert_awaited_once()
+                self.assertIn('重新选择', dict(hub.notices.queue)['ble_error'][1])
+                self.assertFalse(hub.connected)
+                self.assertEqual(hub.transport, 'ble')
+                mochi.list_ports.comports.assert_not_called()
+            finally:
+                hub.stop.set()
+                await asyncio.wait_for(worker, 1)
+
+    async def test_cancel_stops_scan_or_pairing_no_stale_results(self):
+        for action in ('scan', 'connect'):
+            hub = mochi.Hub(None)
+            hub.set_transport('ble')
+            started, cancelled = asyncio.Event(), asyncio.Event()
+            async def operation(*args):
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    cancelled.set()
+            link = AsyncMock()
+            link.open.side_effect = operation
+            with patch.object(mochi.wireless, 'scan', side_effect=operation), \
+                    patch.object(mochi.wireless, 'BleLink', return_value=link):
+                if action == 'scan':
+                    hub.search_ble()
+                else:
+                    hub.select_ble(object())
+                worker = asyncio.create_task(hub.manage_connections())
+                try:
+                    await asyncio.wait_for(started.wait(), 1)
+                    hub.disconnect_ble()
+                    await asyncio.wait_for(cancelled.wait(), 1)
+                finally:
+                    hub.stop.set()
+                    await asyncio.wait_for(worker, 1)
+                self.assertNotIn('ble_devices', dict(hub.notices.queue))
+                self.assertNotIn('ble_ready', dict(hub.notices.queue))
+                link.send.assert_not_awaited()
+                self.assertEqual(link.close.await_count, int(action == 'connect'))
+
+    async def test_pin_is_single_use_and_never_in_config_or_notices(self):
+        hub = mochi.Hub(None)
+        hub.set_transport('ble')
+        hub.event_revision = hub.revision
+        task = asyncio.create_task(hub.request_pin())
+        await asyncio.sleep(0)
+        key, (revision, token) = hub.notices.get_nowait()
+        self.assertEqual((key, revision), ('ble_pin', hub.revision))
+        for bad in (None, 123456, '01234', '1234567', '００００００', '12abc3'):
+            self.assertFalse(hub.submit_pin(token, bad))
+        self.assertFalse(hub.submit_pin(object(), '032010'))
+        self.assertTrue(await asyncio.to_thread(hub.submit_pin, token, '032010'))
+        self.assertFalse(hub.submit_pin(token, '032010'))
+        self.assertEqual(await asyncio.wait_for(task, 1), '032010')
+        self.assertIsNone(hub.pin_request)
+        self.assertEqual(list(hub.notices.queue), [('ble_pin_end', token)])
+        self.assertEqual(json.loads(mochi.LOCAL.read_text('utf-8')), {'transport': 'ble'})
+        self.assertTrue(hub.cmd.empty())
+
+    async def test_pin_request_expires_when_user_disconnects(self):
+        hub = mochi.Hub(None)
+        hub.set_transport('ble')
+        hub.event_revision = hub.revision
+        task = asyncio.create_task(hub.cancellable(hub.request_pin(), hub.revision))
+        key, (revision, token) = await asyncio.to_thread(hub.notices.get, True, 1)
+        self.assertEqual((key, revision), ('ble_pin', hub.revision))
+        hub.disconnect_ble()
+        self.assertFalse(hub.submit_pin(token, '001212'))
+        await asyncio.wait_for(task, 1)
+        self.assertIsNone(hub.pin_request)
+        self.assertEqual(list(hub.notices.queue), [('ble_pin_end', token)])
+        self.assertIsNone(await hub.request_pin())
+
+    async def test_active_bluetooth_never_probes_usb(self):
+        hub = mochi.Hub(None)
+        hub.transport = 'ble'
+        with patch.object(mochi, 'time', wraps=time) as clock:
             clock.monotonic.return_value = 20.
             def replies():
                 for instant in (23., 26., 29.):
@@ -311,12 +381,8 @@ class Tests(unittest.IsolatedAsyncioTestCase):
                     yield state(usb=False, ble=True)
             link = SessionLink(hub, replies(), wireless=True)
             await hub.session(link, hub.revision)
-        self.assertEqual(choose.call_count, 3)
-        self.assertFalse(hub.stop.is_set())
-        self.assertIsNone(hub.busy_port)
-        hub.busy_port = 'COM7'
-        hub.retry_connection()
-        self.assertIsNone(hub.busy_port)
+        mochi.list_ports.comports.assert_not_called()
+        self.assertTrue(hub.stop.is_set())
 
     async def test_control_stream_only_for_selected_music_page(self):
         for device, visible, age, expected in [

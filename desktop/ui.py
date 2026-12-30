@@ -3,14 +3,15 @@ from datetime import datetime
 import hashlib
 from pathlib import Path
 from queue import Empty
+import sys
 import time
 
-from PyQt5.QtCore import QRectF, QSize, Qt, QTimer
+from PyQt5.QtCore import QRectF, QRegularExpression, QSize, Qt, QTimer
 from PyQt5.QtGui import (QColor, QIcon, QLinearGradient, QMovie, QPainter,
-                         QPainterPath, QPen, QPixmap)
+                         QPainterPath, QPen, QPixmap, QRegularExpressionValidator)
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
-from PyQt5.QtWidgets import (QApplication, QButtonGroup, QLabel,
-                             QLineEdit, QPushButton, QSizeGrip, QSizePolicy, QSlider,
+from PyQt5.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame, QGraphicsDropShadowEffect, QLabel,
+                             QLineEdit, QPushButton, QScrollArea, QSizeGrip, QSizePolicy, QSlider,
                              QStackedWidget, QWidget)
 from modes import HOME_MODES, MODES
 from music import BAND_COUNT
@@ -19,7 +20,10 @@ from ui_common import INK, GRAY, Segments, button, divider, font, glyph, label, 
 from ui_panels import FocusPage, PhotoPage
 
 HERE = Path(__file__).resolve().parent
-TRANSPORTS = {'auto': '自动', 'usb': 'USB', 'ble': '蓝牙'}
+VERSION_ROOT = HERE if getattr(sys, 'frozen', False) else HERE.parent
+APP_VERSION = (VERSION_ROOT / 'VERSION').read_text(encoding='ascii').strip()
+TRANSPORTS = {'usb': 'USB', 'ble': '蓝牙'}
+BLE_IDLE = '点「搜索」查找附近的小屏'
 FACES = ('乖巧', '开心', '好奇', '害羞', '惊讶', '困困')
 FACE_DIR = HERE / 'ui_assets' / 'faces'
 FACE_BG = '#080818'
@@ -314,6 +318,308 @@ class MusicPage(QWidget):
         body.addWidget(hint)
 
 
+class ConnectionSheet(QDialog):
+    def __init__(self, owner, title, icon):
+        super().__init__(owner, Qt.Dialog | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setWindowTitle(title)
+        self.setFixedWidth(514)
+        frame = QFrame()
+        frame.setObjectName('sheet')
+        frame.setStyleSheet('#sheet{background:white;border:1px solid #DEDFE2;border-radius:18px}')
+        shadow = QGraphicsDropShadowEffect(frame)
+        shadow.setBlurRadius(34)
+        shadow.setOffset(0, 6)
+        shadow.setColor(QColor(0, 0, 0, 43))
+        frame.setGraphicsEffect(shadow)
+        layout(True, self, margins=(24, 24, 24, 28)).addWidget(frame)
+        self.body = layout(True, frame, margins=(26, 24, 26, 24))
+        header = layout(space=10)
+        header.addWidget(picture(icon, 25))
+        header.addWidget(label(title, 20, bold=True))
+        header.addStretch()
+        self.dismiss = button('', self.reject, """
+            QPushButton {background:#F3F3F4;border:0;border-radius:13px}
+            QPushButton:hover {background:#E6E7E9}
+            QPushButton:focus {border:1px solid #BBBCC2}
+        """, 26)
+        self.dismiss.setFixedWidth(26)
+        self.dismiss.setIcon(QIcon(glyph('close', 16, '#53555A')))
+        self.dismiss.setAccessibleName('关闭' + title)
+        self.dismiss.setToolTip('关闭 (Esc)')
+        self.dismiss.setDefault(True)
+        header.addWidget(self.dismiss)
+        self.body.addLayout(header)
+        self.body.addSpacing(19)
+
+
+class BluetoothPicker(ConnectionSheet):
+    """Show only results of the current explicit scan. No default selection."""
+    def __init__(self, owner):
+        super().__init__(owner, '选择蓝牙设备', 'bluetooth')
+        self.owner = owner
+        self.dismiss.setDefault(False)
+        self.dismiss.setAutoDefault(False)
+        self.choices = []
+        self.busy = False
+        row = layout(space=10)
+        self.status = label('', 13, '#55575A')
+        self.status.setWordWrap(True)
+        row.addWidget(self.status, 1)
+        self.refresh = button('  重新搜索', self.search, """
+            QPushButton {background:#F1F1F3;color:#28292D;border:0;padding:0 12px;border-radius:8px}
+            QPushButton:hover {background:#E4E5E7}
+            QPushButton:focus {border:1px solid #BBBCC2}
+            QPushButton:disabled {color:#9A9BA1}
+        """, 32)
+        self.refresh.setAutoDefault(False)
+        self.refresh.setIcon(QIcon(glyph('retry', 15, '#52535A')))
+        row.addWidget(self.refresh)
+        self.body.addLayout(row)
+        self.body.addSpacing(13)
+        self.list = QScrollArea()
+        self.list.setWidgetResizable(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setStyleSheet('QScrollArea {border:0;background:white}')
+        self.body.addWidget(self.list)
+        self.pin_token = None
+        self.pin_form = QFrame()
+        form = layout(True, self.pin_form, space=10)
+        form.addStretch()
+        form.addWidget(label('请输入小屏上的六位配对码', 15, bold=True))
+        self.pin = QLineEdit()
+        self.pin.setAccessibleName('六位蓝牙配对码')
+        self.pin.setEchoMode(QLineEdit.Password)
+        self.pin.setInputMethodHints(Qt.ImhDigitsOnly | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData)
+        self.pin.setMaxLength(6)
+        self.pin.setValidator(QRegularExpressionValidator(QRegularExpression('[0-9]{6}'), self.pin))
+        self.pin.setFixedHeight(42)
+        self.pin.setAlignment(Qt.AlignCenter)
+        self.pin.setFont(font(22, latin=True))
+        self.pin.setStyleSheet("""
+            QLineEdit {background:#F5F5F6;border:1px solid #E0E1E3;border-radius:9px;color:#222326}
+            QLineEdit:focus {border-color:#75767B}
+        """)
+        form.addWidget(self.pin)
+        actions = layout(space=8)
+        actions.addStretch()
+        self.cancel_pin = button('取消', self.abort_pin)
+        self.cancel_pin.setAutoDefault(False)
+        actions.addWidget(self.cancel_pin)
+        self.confirm_pin = button('配对', self.submit_pin, """
+            QPushButton {background:#222326;color:white;border:0;border-radius:8px;padding:0 21px}
+            QPushButton:hover {background:#38393B}
+            QPushButton:disabled {background:#E4E4E7;color:#83848B}
+        """)
+        self.confirm_pin.setAutoDefault(False)
+        actions.addWidget(self.confirm_pin)
+        form.addLayout(actions)
+        form.addStretch()
+        self.pin_form.hide()
+        self.body.addWidget(self.pin_form)
+        self.pin.textChanged.connect(lambda: self.confirm_pin.setEnabled(self.pin.hasAcceptableInput()))
+        self.pin.returnPressed.connect(self.submit_pin)
+        self.body.addSpacing(16)
+        self.body.addWidget(divider())
+        self.body.addSpacing(14)
+        self.instructions = '首次无线配对时，请在助手中输入小屏上的六位配对码。通过 USB 绑定过的小屏可以直接连接。'
+        self.hint = label(self.instructions, 12, GRAY)
+        self.hint.setWordWrap(True)
+        self.body.addWidget(self.hint)
+        self.rejected.connect(self.cancel)
+
+    def ask_pin(self, token):
+        self.pin_token = token
+        self.list.hide()
+        self.refresh.hide()
+        self.pin_form.setFixedHeight(self.list.height())
+        self.pin_form.show()
+        self.pin.setText('')
+        self.confirm_pin.setEnabled(False)
+        self.status.setText('正在与 Mochi  ·  ' + self.suffix + ' 配对')
+        self.hint.setText('请尽快输入，保留开头的零。助手不会保存配对码。')
+        self.activateWindow()
+        self.raise_()
+        self.pin.setFocus(Qt.OtherFocusReason)
+
+    def clear_pin(self):
+        self.pin_token = None
+        self.pin.setText('')
+        self.pin_form.hide()
+        self.list.show()
+        self.refresh.show()
+        self.hint.setText(self.instructions)
+
+    def submit_pin(self):
+        if self.pin_token is None or not self.pin.hasAcceptableInput():
+            return
+        accepted = self.owner.hub.submit_pin(self.pin_token, self.pin.text())
+        self.clear_pin()
+        self.status.setText('正在验证配对码…' if accepted else '配对请求已结束')
+
+    def abort_pin(self):
+        self.cancel()
+        self.error('配对已取消，请重新选择设备')
+
+    def results(self, devices, hint=''):
+        panel = QWidget()
+        panel.setStyleSheet('background:white')
+        items = layout(True, panel, space=5)
+        self.choices.clear()
+        if not devices:
+            empty = label(hint or '未找到小屏，请检查供电和蓝牙后重新搜索', 13, GRAY)
+            empty.setAlignment(Qt.AlignCenter)
+            empty.setWordWrap(True)
+            items.addWidget(empty)
+        else:
+            for device in devices:
+                suffix = device.address[-8:]
+                pick = button('', lambda checked, d=device: self.choose(d), """
+                    QPushButton {background:#F6F6F7;border:1px solid transparent;border-radius:11px}
+                    QPushButton:hover {background:#ECEDEF}
+                    QPushButton:pressed {background:#E5E6E8}
+                    QPushButton:focus {border-color:#93959C}
+                """, 62)
+                pick.setAutoDefault(False)
+                pick.setAccessibleName(f'连接 {device.name}，地址末尾 {suffix}，信号 {device.rssi} dBm')
+                row = layout(False, pick, 13, (15, 0, 13, 0))
+                row.addWidget(picture('face', 25, '#52545B'))
+                details = layout(True, space=2)
+                details.addStretch()
+                details.addWidget(label(device.name, 16, bold=True, latin=True))
+                details.addWidget(label(suffix, 12, GRAY, latin=True))
+                details.addStretch()
+                row.addLayout(details)
+                row.addStretch()
+                row.addWidget(label(f'{device.rssi} dBm', 13, '#595B61', latin=True))
+                row.addSpacing(9)
+                row.addWidget(label('连接', 13, bold=True))
+                row.addWidget(picture('next', 15, '#666871'))
+                items.addWidget(pick)
+                self.choices.append(pick)
+            items.addStretch()
+        self.list.setWidget(panel)
+        rows = min(3, max(2, len(devices)))
+        self.list.setFixedHeight(67 * rows - 5)
+        self.setFixedHeight(380 + 67 * (rows - 2))
+        self.busy = False
+        self.refresh.setEnabled(True)
+        self.status.setText(f'找到 {len(devices)} 台小屏，点选即可连接' if devices else '未找到可用设备')
+
+    def search(self):
+        self.results([], '正在搜索附近的 Mochi…')
+        self.busy = True
+        self.refresh.setEnabled(False)
+        self.status.setText('请保持小屏通电')
+        self.owner.connection_status('正在搜索蓝牙设备…')
+        self.owner.hub.search_ble()
+
+    def choose(self, device):
+        if self.busy:
+            return
+        self.busy = True
+        self.refresh.setEnabled(False)
+        for pick in self.choices:
+            pick.setEnabled(False)
+        self.suffix = device.address[-8:]
+        self.status.setText('正在连接 Mochi  ·  ' + self.suffix)
+        self.owner.hub.select_ble(device)
+
+    def error(self, message):
+        self.clear_pin()
+        self.busy = False
+        self.refresh.setEnabled(True)
+        for pick in self.choices:
+            pick.setEnabled(True)
+        self.status.setText(message)
+        if not self.choices:
+            self.results([], '请打开电脑蓝牙，让小屏靠近电脑后再试')
+            self.status.setText(message)
+
+    def cancel(self):
+        self.clear_pin()
+        self.busy = False
+        self.owner.hub.disconnect_ble()
+        self.owner.connection_pending()
+
+
+class ConnectionGuide(ConnectionSheet):
+    """Keep the current page active and show only public hotspot information."""
+    def __init__(self, owner):
+        super().__init__(owner, '连接手机和 Mac', 'devices')
+        self.setFixedHeight(492)
+        body = self.body
+        body.addWidget(label('通过蓝牙连接', 14, bold=True))
+        body.addSpacing(6)
+        intro = label('在手机或 Mac 的 Mochi 助手里搜索蓝牙设备，点选 Mochi。首次配对时，按系统提示输入小屏上的六位配对码。', 13, '#5D6066')
+        intro.setWordWrap(True)
+        body.addWidget(intro)
+        body.addSpacing(15)
+        body.addWidget(divider())
+        body.addSpacing(15)
+        body.addWidget(label('通过 Wi-Fi 热点连接', 14, bold=True))
+        body.addSpacing(10)
+        status = QFrame()
+        status.setObjectName('hotspot')
+        status.setMinimumHeight(70)
+        status.setStyleSheet('#hotspot{background:#F5F5F6;border-radius:12px}')
+        summary = layout(False, status, 10, (15, 14, 15, 14))
+        self.dot = QLabel()
+        self.dot.setFixedSize(8, 8)
+        summary.addWidget(self.dot)
+        details = layout(True, space=3)
+        self.status = label('', 14, bold=True)
+        self.details = label('', 12, GRAY)
+        details.addWidget(self.status)
+        details.addWidget(self.details)
+        summary.addLayout(details, 1)
+        self.pair = button('显示热点信息', lambda: owner.send('PAIR'), """
+            QPushButton {background:#222326;color:#FFF;border:0;padding:0 15px;border-radius:9px}
+            QPushButton:hover {background:#38393B}
+            QPushButton:pressed {background:#111}
+            QPushButton:focus {border:2px solid #75767B}
+            QPushButton:disabled {background:#E4E4E7;color:#83848B}
+        """)
+        self.pair.setAutoDefault(False)
+        self.pair.setToolTip('让小屏显示 Wi-Fi 名称和密码 15 秒')
+        summary.addWidget(self.pair)
+        body.addWidget(status)
+        body.addSpacing(12)
+        text = label('点「显示热点信息」查看密码，连接小屏的 Mochi- 热点。若提示无法上网，请保持连接。在浏览器打开以下地址。', 13, '#5D6066')
+        text.setWordWrap(True)
+        body.addWidget(text)
+        self.address = label('http://192.168.4.1', 15, bold=True, latin=True)
+        self.address.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        body.addSpacing(5)
+        body.addWidget(self.address)
+        body.addSpacing(20)
+        body.addWidget(divider())
+        body.addSpacing(14)
+        usage = label('小屏一次只能连接一台蓝牙设备。电脑用 USB 时，手机可用蓝牙。', 12, GRAY)
+        usage.setWordWrap(True)
+        body.addWidget(usage)
+
+    def device(self, ready, data):
+        available = ready and data.get('ap', False)
+        self.pair.setEnabled(available)
+        self.dot.setStyleSheet('border-radius:4px;background:' + ('#22A575' if available else '#A8AAB0'))
+        if not ready:
+            self.status.setText('尚未连接小屏')
+            self.details.setText('请先用 USB 或蓝牙连接小屏')
+        elif not available:
+            self.status.setText('热点未开启')
+            self.details.setText('请重新给小屏通电后再试')
+        else:
+            clients = data.get('stations')
+            self.status.setText('小屏热点已开启')
+            if type(clients) is int and clients >= 0:
+                self.details.setText(f'{clients} 台设备已接入' if clients else '等待设备加入')
+            else:
+                self.details.setText('可以连接手机或 Mac')
+            if data.get('pair'):
+                self.status.setText('热点信息已显示在小屏上')
+
+
 class TitleBar(QWidget):
     def __init__(self, owner, sidebar):
         super().__init__()
@@ -336,6 +642,15 @@ class TitleBar(QWidget):
                 b.setFocusPolicy(Qt.NoFocus)
                 row.addWidget(b)
             row.addStretch()
+        else:
+            row = layout(False, self, margins=(0, 0, 21, 0))
+            row.addStretch()
+            self.connect_devices = button('  连接手机和 Mac', owner.show_guide, height=30)
+            self.connect_devices.setIcon(QIcon(glyph('devices', 18, '#56585E')))
+            self.connect_devices.setIconSize(QSize(18, 18))
+            self.connect_devices.setAccessibleName('连接手机和 Mac')
+            self.connect_devices.setFocusPolicy(Qt.TabFocus)
+            row.addWidget(self.connect_devices)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -351,7 +666,7 @@ class Window(QWidget):
         super().__init__()
         self.hub, self.state = hub, {}
         self.pending = None
-        self.status = '正在检查设备…'
+        self.status = BLE_IDLE if hub.transport == 'ble' else '正在检查设备…'
         self.setWindowTitle('Mochi · 桌面助手')
         self.setWindowIcon(QIcon(glyph('logo', 48)))
         self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint | Qt.WindowSystemMenuHint |
@@ -370,7 +685,10 @@ class Window(QWidget):
         self.make_sidebar(sidebar)
         main = layout(True)
         row.addLayout(main, 1)
-        main.addWidget(TitleBar(self, False))
+        self.header = TitleBar(self, False)
+        main.addWidget(self.header)
+        self.guide = ConnectionGuide(self)
+        self.picker = BluetoothPicker(self)
         column = QWidget()
         column.setMaximumWidth(1000)
         center = layout()
@@ -414,6 +732,9 @@ class Window(QWidget):
         brand = layout(space=7, margins=(8, 0, 0, 5))
         brand.addWidget(picture('logo', 26))
         brand.addWidget(label('Mochi', 19, bold=True, latin=True))
+        self.version = label('v' + APP_VERSION, 12, GRAY, latin=True)
+        self.version.setAccessibleName('Windows 助手版本 ' + APP_VERSION)
+        brand.addWidget(self.version)
         brand.addStretch()
         menu.addLayout(brand)
         self.nav = {}
@@ -502,26 +823,20 @@ class Window(QWidget):
         connection.addWidget(picture('link', 17, '#55575A'))
         connection.addWidget(label('连接方式', 13))
         connection.addStretch()
-        self.signal = label('', 11, GRAY, latin=True)
-        self.signal.setToolTip('搜索到设备时的蓝牙信号强度。越接近 0，信号越强。')
-        connection.addWidget(self.signal)
         self.retry = button('', self.retry_connection, """
-            QPushButton {background:transparent;border:0;border-radius:6px}
+            QPushButton {color:#3A3B40;background:transparent;border:0;border-radius:6px}
             QPushButton:hover {background:#E5E5E7}
             QPushButton:focus {border:1px solid #ABADB2}
         """, 24)
-        self.retry.setFixedWidth(24)
-        self.retry.setIcon(QIcon(glyph('retry', 16, '#55575A')))
-        self.retry.setToolTip('重新搜索并连接设备')
-        self.retry.setAccessibleName('重新搜索并连接设备')
+        self.retry.setIconSize(QSize(15, 15))
+        self.connection_action()
         connection.addWidget(self.retry)
         bottom.addLayout(connection)
         bottom.addSpacing(6)
         self.transport = Segments(TRANSPORTS, self.hub.transport, self.change_transport, True)
         for key, tip in {
-                'auto': '优先使用 USB，断开后自动搜索已绑定的蓝牙设备',
                 'usb': '仅通过 USB 数据线连接',
-                'ble': '仅通过蓝牙连接。首次使用请先用 USB 连接一次，之后通电自动重连。'
+                'ble': '切到蓝牙后，点「搜索」并选择要连接的 Mochi。'
         }.items():
             self.transport.buttons[key].setToolTip(tip)
         bottom.addWidget(self.transport)
@@ -534,10 +849,19 @@ class Window(QWidget):
         self.usb.setWordWrap(True)
         self.usb.setMaximumHeight(37)
         meta.addWidget(self.usb, 1)
+        self.signal = label('', 11, GRAY, latin=True)
+        self.signal.hide()
+        self.signal.setToolTip('搜索到设备时的蓝牙信号强度。越接近 0，信号越强。')
+        meta.addWidget(self.signal)
         bottom.addLayout(meta)
 
     def toggle_maximized(self):
         self.showNormal() if self.isMaximized() else self.showMaximized()
+
+    def show_guide(self):
+        self.guide.adjustSize()
+        self.guide.open()
+        self.guide.dismiss.setFocus(Qt.TabFocusReason)
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -569,11 +893,35 @@ class Window(QWidget):
             self.connection_pending()
 
     def retry_connection(self):
-        self.hub.retry_connection()
+        if self.hub.transport == 'ble':
+            if not self.hub.connected:
+                self.picker.search()
+                self.picker.adjustSize()
+                self.picker.open()
+                self.picker.dismiss.setFocus(Qt.TabFocusReason)
+                return
+            self.hub.disconnect_ble()
+        else:
+            self.hub.retry_connection()
         self.connection_pending()
 
+    def connection_action(self):
+        if self.hub.transport == 'usb':
+            action, hint, icon = '', '重试 USB 连接', 'retry'
+        elif self.hub.connected:
+            action, hint, icon = '断开', '断开当前蓝牙连接', None
+        else:
+            action, hint, icon = '搜索', '搜索附近的 Mochi 蓝牙设备', 'search'
+        if self.retry.toolTip() == hint:
+            return
+        self.retry.setFixedWidth(64 if action else 24)
+        self.retry.setText(action)
+        self.retry.setIcon(QIcon(glyph(icon, 15, '#55575A')) if icon else QIcon())
+        self.retry.setToolTip(hint)
+        self.retry.setAccessibleName(hint)
+
     def connection_pending(self):
-        self.status = '正在检查设备…'
+        self.status = BLE_IDLE if self.hub.transport == 'ble' else '正在检查设备…'
         self.device({})
 
     def connection_status(self, text):
@@ -618,12 +966,15 @@ class Window(QWidget):
         self.slider.setEnabled(ready)
         self.home.setEnabled(ready)
         self.home_title.setText('请选择开机页面' if ready and data.get('home') is None else '开机页面')
-        self.pair.setEnabled(ready and data.get('ap', True))
+        self.pair.setEnabled(ready and data.get('ap', False))
+        self.guide.device(ready, data)
+        self.connection_action()
         self.connection_status(self.status)
         self.dot.setStyleSheet('border-radius:4px;background:' + ('#22A575' if ready else '#ABAEB4'))
         if not ready:
             self.pending = None
             self.signal.clear()
+            self.signal.hide()
             self.send_light.stop()
             self.light.setText('—')
             self.sync.setText('本机预览')
@@ -660,8 +1011,40 @@ class Window(QWidget):
                 key, data = self.hub.notices.get_nowait()
             except Empty:
                 break
+            if key == 'connection_event':
+                revision, key, data = data
+                if revision != self.hub.revision:
+                    continue
             if key == 'status':
                 self.connection_status(data)
+                if self.picker.isVisible() and self.picker.busy and self.picker.choices:
+                    self.picker.status.setText(data)
+            elif key == 'ble_pin':
+                revision, token = data
+                if revision == self.hub.revision and self.picker.isVisible() and self.picker.busy:
+                    self.picker.ask_pin(token)
+            elif key == 'ble_pin_end':
+                if self.picker.pin_token is data:
+                    self.picker.clear_pin()
+                    self.picker.status.setText('配对请求已结束')
+            elif key == 'ble_devices':
+                revision, devices = data
+                if revision == self.hub.revision and self.picker.isVisible():
+                    self.picker.results(devices)
+                    self.connection_status('请选择小屏' if devices else '未找到附近的小屏')
+            elif key == 'ble_error':
+                revision, notice = data
+                if revision == self.hub.revision:
+                    self.connection_status(notice)
+                    self.connection_action()
+                    if self.picker.isVisible():
+                        self.picker.error(notice)
+            elif key == 'ble_ready':
+                if data == self.hub.revision and self.hub.connected:
+                    self.picker.clear_pin()
+                    self.picker.busy = False
+                    self.picker.accept()
+                    self.connection_action()
             elif key == 'device':
                 self.device(data)
             elif key == 'upload':
@@ -670,6 +1053,7 @@ class Window(QWidget):
                 self.badges['photo'].setText(f'{progress}%' if 0 <= progress < 100 else '')
             elif key == 'signal':
                 self.signal.setText(f'{data} dBm' if isinstance(data, int) else '')
+                self.signal.setVisible(isinstance(data, int))
             elif key == 'weather':
                 self.clock.weather_status(data)
             elif key == 'forecast':
@@ -682,6 +1066,7 @@ class Window(QWidget):
 
     def closeEvent(self, event):
         self.timer.stop()
+        self.picker.clear_pin()
         self.hub.music_visible(False)
         self.hub.stop.set()
         event.accept()
@@ -693,6 +1078,7 @@ def run_ui(hub):
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication([])
     app.setApplicationName('Mochi')
+    app.setApplicationVersion(APP_VERSION)
     app.setStyle('Fusion')
     app.setFont(font(14))
     # One serial owner per Windows user. A second launch raises the first window.

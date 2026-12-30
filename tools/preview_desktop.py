@@ -16,6 +16,7 @@ import ui
 from ui_panels import PANEL, read_photo, render_photo
 from photo import photo_id
 from music import BAND_COUNT, SILENCE
+from wireless import Device
 from PyQt5.QtGui import QFontDatabase
 from PyQt5.QtTest import QTest
 
@@ -29,16 +30,42 @@ class SampleHub:
         self.stop = threading.Event()
         self.music_levels = SILENCE
         self.listening = False
-        self.transport = 'auto'
+        self.transport = 'usb'
         self.retries = 0
+        self.revision = 0
+        self.searches = 0
+        self.selected = None
+        self.pin_submissions = 0
+        self.disconnects = 0
         self.uploaded = None
         self.canceled = False
 
     def set_transport(self, key):
         self.transport = key
+        self.revision += 1
+        self.connected = False
 
     def retry_connection(self):
         self.retries += 1
+
+    def search_ble(self):
+        self.searches += 1
+        self.revision += 1
+
+    def select_ble(self, target):
+        self.selected = target
+        self.revision += 1
+
+    def disconnect_ble(self):
+        self.selected = None
+        self.disconnects += 1
+        self.revision += 1
+        self.connected = False
+
+    def submit_pin(self, token, code):
+        assert token is self.token and code == '005012'
+        self.pin_submissions += 1
+        return True
 
     def music_visible(self, visible):
         self.listening = visible
@@ -183,6 +210,153 @@ def exercise_focus(app, window, state, save):
     assert not page.reset.isEnabled() and not window.photo.upload.isEnabled()
 
 
+def exercise_guide(app, window, state):
+    hub, guide = window.hub, window.guide
+    assert window.version.text() == 'v' + (ROOT / 'VERSION').read_text(encoding='ascii').strip()
+    assert window.version.width() >= window.version.sizeHint().width()
+    initial = window.pages.currentWidget()
+    window.header.connect_devices.click()
+    app.processEvents()
+    assert guide.isVisible() and hub.cmd.empty()
+    assert guide.width() < 800 and guide.height() < 552
+    assert guide.address.text() == 'http://192.168.4.1'
+    assert guide.pair.isEnabled()
+    assert guide.status.text() == '小屏热点已开启'
+    window.device(dict(state, stations=0))
+    assert guide.details.text() == '等待设备加入'
+    guide.pair.click()
+    assert hub.cmd.get_nowait() == 'PAIR' and hub.cmd.empty()
+    window.device(dict(state, stations=1, pair=True))
+    assert '小屏上' in guide.status.text() and '1 台' in guide.details.text()
+    window.device(dict(state, stations=2))
+    assert '2 台' in guide.details.text()
+    app.processEvents()
+    if '--music-only' not in sys.argv:
+        target = ROOT / 'previews' / 'Mochi-desktop-connect.png'
+        assert guide.grab().save(str(target))
+        print(target, guide.width(), guide.height())
+    for data in (dict(state, ap=False), {}):
+        window.device(data)
+        app.processEvents()
+        assert not guide.pair.isEnabled() and not window.pair.isEnabled()
+        guide.pair.click()
+        assert hub.cmd.empty()
+    assert guide.status.text() == '尚未连接小屏'
+    QTest.keyClick(guide, ui.Qt.Key_Escape)
+    assert not guide.isVisible()
+    window.header.connect_devices.click()
+    app.processEvents()
+    assert guide.isVisible() and not guide.pair.isEnabled()
+    window.device(state)
+    assert guide.pair.isEnabled()
+    guide.dismiss.click()
+    assert not guide.isVisible() and hub.cmd.empty()
+    assert window.pages.currentWidget() is initial
+
+
+def exercise_picker(app, window):
+    hub, picker = window.hub, window.picker
+    assert set(window.transport.buttons) == {'usb', 'ble'}
+    assert window.transport.buttons['usb'].isChecked()
+    window.retry.click()
+    assert hub.retries == 1 and hub.cmd.empty()
+    window.transport.buttons['ble'].click()
+    assert hub.transport == 'ble' and not window.slider.isEnabled()
+    assert window.retry.text() == '搜索' and hub.searches == 0
+    assert not picker.isVisible() and hub.selected is None
+    window.retry.click()
+    app.processEvents()
+    assert picker.isVisible() and hub.searches == 1
+    assert not picker.refresh.isEnabled() and not picker.choices
+    first = hub.revision
+    QTest.keyClick(picker, ui.Qt.Key_Escape)
+    assert not picker.isVisible() and hub.disconnects == 1 and not hub.connected
+    window.retry.click()
+    hub.notices.put(('ble_devices', (first, [Device(None, '02:00:00:00:AA:00', -70)])))
+    hub.notices.put(('connection_event', (first, 'status', '错误的历史状态')))
+    hub.notices.put(('connection_event', (first, 'signal', -98)))
+    window.poll()
+    assert not picker.choices and picker.busy and not window.signal.text() and '正在搜索' in window.status
+    hub.notices.put(('ble_devices', (hub.revision, [])))
+    window.poll()
+    assert not picker.choices and picker.refresh.isEnabled()
+    picker.refresh.click()
+    hub.notices.put(('ble_error', (hub.revision, '请检查蓝牙后重新搜索小屏')))
+    window.poll()
+    assert '检查蓝牙' in picker.status.text() and not picker.busy
+    devices = [Device(None, f'02:00:00:0{i}:A{i}:B{i}', -40-5*i) for i in range(7)]
+    for results in (devices, devices[:2]):
+        picker.refresh.click()
+        hub.notices.put(('ble_devices', (hub.revision, results)))
+        window.poll()
+        app.processEvents()
+        assert len(picker.choices) == len(results) and hub.selected is None
+        assert picker.list.verticalScrollBar().isVisible() == (len(results) > 3)
+    assert picker.width() <= 800 and picker.height() <= 552
+    assert '01:A1:B1' in picker.choices[1].accessibleName()
+    if '--music-only' not in sys.argv:
+        target = ROOT / 'previews' / 'Mochi-desktop-bluetooth.png'
+        assert picker.grab().save(str(target))
+        print(target, picker.width(), picker.height())
+    connect = next(w for w in picker.choices[1].findChildren(ui.QLabel) if w.text() == '连接')
+    QTest.mouseClick(connect, ui.Qt.LeftButton)
+    assert hub.selected == devices[1] and picker.busy and not picker.refresh.isEnabled()
+    assert not any(btn.isEnabled() for btn in picker.choices)
+    hub.token = object()
+    hub.notices.put(('ble_pin', (hub.revision, hub.token)))
+    window.poll()
+    app.processEvents()
+    assert picker.pin.isVisible() and picker.pin.echoMode() == ui.QLineEdit.Password
+    assert not picker.confirm_pin.isEnabled() and not picker.list.isVisible()
+    if '--music-only' not in sys.argv:
+        target = ROOT / 'previews' / 'Mochi-desktop-pairing.png'
+        assert picker.grab().save(str(target))
+        print(target, picker.width(), picker.height())
+    QTest.keyClicks(picker.pin, '0x05')
+    assert picker.pin.text() == '005' and not picker.confirm_pin.isEnabled()
+    picker.cancel_pin.click()
+    assert not picker.pin.text() and not picker.pin.isVisible() and not picker.busy
+    assert hub.pin_submissions == 0 and hub.disconnects == 2
+    picker.choices[1].click()
+    hub.token = object()
+    hub.notices.put(('ble_pin', (hub.revision, hub.token)))
+    window.poll()
+    QTest.keyClicks(picker.pin, '0023')
+    hub.notices.put(('ble_pin_end', hub.token))
+    window.poll()
+    assert not picker.pin.text() and not picker.pin.isVisible() and not hub.pin_submissions
+    hub.notices.put(('ble_error', (hub.revision, '配对未完成，请重新选择设备')))
+    window.poll()
+    assert picker.isVisible() and picker.choices[1].isEnabled() and not picker.busy
+    picker.choices[1].click()
+    assert hub.selected == devices[1] and picker.busy
+    hub.token = object()
+    hub.notices.put(('ble_pin', (hub.revision, hub.token)))
+    window.poll()
+    QTest.keyClicks(picker.pin, '005012')
+    assert picker.confirm_pin.isEnabled()
+    QTest.keyClick(picker.pin, ui.Qt.Key_Return)
+    app.processEvents()
+    assert hub.pin_submissions == 1 and picker.isVisible() and picker.busy
+    assert not picker.pin.text() and not picker.pin.isVisible()
+    hub.connected = True
+    hub.notices.put(('ble_ready', hub.revision))
+    window.poll()
+    assert not picker.isVisible() and window.retry.text() == '断开'
+    window.retry.click()
+    assert not hub.connected and hub.selected is None and hub.disconnects == 3
+    assert window.retry.text() == '搜索' and hub.searches == 5
+    window.retry.click()
+    hub.notices.put(('ble_devices', (hub.revision, devices[:1])))
+    window.poll()
+    assert hub.selected is None and not hub.connected
+    picker.choices[0].click()
+    hub.connected = True
+    hub.notices.put(('ble_ready', hub.revision))
+    window.poll()
+    assert hub.selected == devices[0] and not picker.isVisible()
+
+
 def main():
     app = ui.QApplication([])
     for face in ('msyh.ttc', 'msyhbd.ttc', 'segoeui.ttf', 'seguisb.ttf'):
@@ -214,14 +388,10 @@ def main():
         print(target, window.width(), window.height())
 
     save('weather')
+    exercise_guide(app, window, state)
     assert set(window.nav) == {'clock', 'face', 'photo', 'focus', 'music'}
     assert set(window.home.buttons) == set(ui.HOME_MODES) == {'clock', 'face', 'photo'}
-    assert set(window.transport.buttons) == {'auto', 'usb', 'ble'}
-    assert window.transport.buttons['auto'].isChecked()
-    window.transport.buttons['ble'].click()
-    assert hub.transport == 'ble' and not window.slider.isEnabled()
-    window.retry.click()
-    assert hub.retries == 1 and hub.cmd.empty()
+    exercise_picker(app, window)
     hub.notices.put(('signal', -55))
     hub.notices.put(('status', '蓝牙已连接'))
     wireless = dict(state, usb=False, ble=True, mode='face')
@@ -290,8 +460,7 @@ def main():
     window.resize(902,604)
     window.transport.buttons['usb'].click()
     assert hub.transport == 'usb' and not window.signal.text()
-    window.transport.buttons['auto'].click()
-    assert hub.transport == 'auto'
+    hub.connected = True
     hub.notices.put(('status', 'COM9   ·   USB 已连接'))
     hub.notices.put(('device', state))
     window.poll()
@@ -372,6 +541,16 @@ def main():
     assert hub.listening and hub.cmd.empty() and bars.timer.isActive()
     window.close()
     assert hub.stop.is_set() and not hub.listening and not bars.timer.isActive()
+
+    # Restoring a Bluetooth preference never starts a scan or reuses a target.
+    idle = SampleHub()
+    idle.set_transport('ble')
+    fresh = ui.Window(idle)
+    fresh.show()
+    app.processEvents()
+    assert fresh.retry.text() == '搜索' and fresh.status == ui.BLE_IDLE
+    assert not fresh.picker.isVisible() and idle.searches == 0 and idle.selected is None
+    fresh.close()
 
 
 if __name__ == '__main__':

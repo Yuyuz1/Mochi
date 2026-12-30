@@ -11,6 +11,33 @@ WORK.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(DESKTOP))
 
 
+def make_version():
+    """Use the release version for both the app and Explorer's file properties."""
+    from PyInstaller.utils.win32 import versioninfo as vi
+    version = (ROOT / 'VERSION').read_text(encoding='ascii').strip()
+    parts = tuple(map(int, version.split('.')))
+    if len(parts) != 3 or any(n < 0 or n > 65535 for n in parts):
+        raise ValueError('VERSION must contain three unsigned 16-bit components.')
+    fields = {
+        'FileDescription': 'Mochi Windows 桌面助手',
+        'FileVersion': version,
+        'InternalName': 'Mochi',
+        'OriginalFilename': 'Mochi.exe',
+        'ProductName': 'Mochi',
+        'ProductVersion': version,
+    }
+    info = vi.VSVersionInfo(
+        ffi=vi.FixedFileInfo(filevers=parts + (0,), prodvers=parts + (0,)),
+        kids=[
+            vi.StringFileInfo([vi.StringTable('080404B0', [
+                vi.StringStruct(key, value) for key, value in fields.items()])]),
+            vi.VarFileInfo([vi.VarStruct('Translation', [2052, 1200])]),
+        ])
+    target = WORK / 'Mochi.version'
+    target.write_text(str(info), encoding='utf-8')
+    return target
+
+
 def make_icon():
     from PIL import Image
     from PyQt5.QtWidgets import QApplication
@@ -33,8 +60,10 @@ def main():
     if not DLL.exists() or any(p.stat().st_mtime > DLL.stat().st_mtime for p in NATIVE.glob('*')):
         compile_native()
     icon = make_icon()
+    version = make_version()
     subprocess.run([sys.executable, '-m', 'PyInstaller', '--onefile', '--windowed', '--noconfirm',
         '--name', 'Mochi', '--icon', str(icon), '--distpath', os.getenv('MOCHI_DIST', str(DESKTOP)),
+        '--version-file', str(version), '--add-data', str(ROOT / 'VERSION') + ';.',
         '--specpath', str(WORK), '--workpath', str(WORK / 'temp'),
         '--add-binary', str(DLL) + ';.',
         '--add-data', str(DESKTOP / 'cities.csv.gz') + ';.',
