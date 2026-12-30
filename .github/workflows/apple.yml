@@ -1,0 +1,42 @@
+name: Apple
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'release/**']
+    paths:
+      - 'apple/**'
+      - 'VERSION'
+      - 'mochi_plus/controller.h'
+      - 'tools/preview.py'
+      - '.github/workflows/apple.yml'
+  pull_request:
+    paths:
+      - 'apple/**'
+      - 'VERSION'
+      - 'mochi_plus/controller.h'
+      - 'tools/preview.py'
+      - '.github/workflows/apple.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    name: macOS and iOS Simulator
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the protocol and build both apps
+        run: bash apple/build.sh
+      - name: Upload the zipped bundles
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Mochi-Apple
+          path: .build/apple-v11/dist/Mochi-v*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

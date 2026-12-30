@@ -10,6 +10,29 @@
 dist/
 *.spec
 
+# Local Android and Apple builds, signing files and IDE state
+.gradle/
+.idea/
+*.iml
+local.properties
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+*.provisionprofile
+*.p8
+*.key
+*.pem
+*.apk
+*.aab
+*.ipa
+*.xcarchive/
+*.xcuserstate
+xcuserdata/
+DerivedData/
+android/**/build/
+apple/**/build/
+
 # User settings, device state and local photos
 settings.local.json
 radio.dat
