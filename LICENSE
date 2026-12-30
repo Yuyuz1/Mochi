@@ -15,7 +15,8 @@ Firmware and other original project material — MIT
 
 The firmware in mochi_plus/ and all other original Mochi material outside
 the scope above use the MIT License in mochi_plus/LICENSE. This includes
-the embedded web controller, documentation outside desktop/, remaining
+the Android and Apple companions in android/ and apple/, the embedded
+web controller, documentation outside desktop/, remaining
 tools, and original wiring diagram, simulated previews and sample artwork
 in previews/. The firmware retains the upstream copyright notice for
 Clawd Mochi, Copyright (c) 2026 Yousuf Amanuel.

@@ -12,7 +12,7 @@ fi
 mkdir -p "$out/products" "$out/dist"
 test "$(uname -s)" = Darwin || { echo "This build requires macOS and Xcode." >&2; exit 1; }
 xcodebuild -version
-xcrun swiftc -swift-version 5 -parse-as-library -DPROTOCOL_TESTS \
+xcrun swiftc -target "$(uname -m)-apple-macosx13.0" -swift-version 5 -parse-as-library -DPROTOCOL_TESTS \
     apple/Sources/{Protocol,BluetoothProtocol,PanelAPI}.swift \
     apple/Tests/ProtocolTests.swift -o "$out/protocol-tests"
 if [[ -f tools/preview.py && -f mochi_plus/controller.h ]]; then

@@ -1,10 +1,26 @@
 # Mochi
 
-一块 240 × 240 的桌面小屏。可以让 Mochi 在桌上眨眼、显示一张喜欢的照片，或在播放音乐时跟着节拍跳动。使用 **ESP32-C3 SuperMini（4 MB）** 和 **ST7789 SPI 彩屏**，配套 Windows 助手与手机网页。
+一块 240 × 240 的桌面小屏。可以让 Mochi 在桌上眨眼、显示一张喜欢的照片，或在播放音乐时跟着节拍跳动。使用 **ESP32-C3 SuperMini（4 MB）** 和 **ST7789 SPI 彩屏**，可用 Windows、Android、iOS 和 macOS 助手控制，也可以直接使用小屏自带的网页。
 
 [下载程序和固件](https://github.com/Yuyuz1/Mochi/releases/latest) · [接线图](previews/Mochi-wiring.svg) · [使用说明](使用说明.md) · [构建与更新](BUILD.md) · [版本记录](CHANGELOG.md)
 
 ![Mochi 的五个页面，从左到右依次为动态表情、时钟天气、自定义图片、番茄钟与音乐律动](previews/Mochi-gallery.png)
+
+## v1.1.0 下载
+
+[版本说明与 SHA-256 校验文件](https://github.com/Yuyuz1/Mochi/releases/tag/v1.1.0) · [升级已有设备](#升级已有设备)
+
+| 平台 | 安装与连接 |
+| --- | --- |
+| [Windows x64](https://github.com/Yuyuz1/Mochi/releases/download/v1.1.0/Mochi-v1.1.0-Windows-x64.zip) | 解压后运行 `Mochi.exe`。默认用 USB，也可以[手动搜索蓝牙](desktop/README.md#连接小屏) |
+| [Android 9+](https://github.com/Yuyuz1/Mochi/releases/download/v1.1.0/Mochi-v1.1.0-Android.apk) | [测试签名 APK](android/README.md)，可通过系统安装器安装。支持蓝牙和小屏热点 |
+| [macOS 13+](apple/README.md) | [用 Xcode 构建](apple/README.md#从源码构建)，或在[发布页](https://github.com/Yuyuz1/Mochi/releases/tag/v1.1.0)查找 `macOS.zip`。通用构建支持 Apple 芯片和 Intel，采用临时签名，未经 Apple 公证 |
+| [iOS / iPadOS 16+](apple/README.md) | iPhone 和 iPad 真机需用 Xcode 签名运行，也可用小屏网页。文件名以 `iOS-Simulator.zip` 结尾的包只能在 Mac 的 iOS 模拟器中运行 |
+| [ESP32-C3 固件](https://github.com/Yuyuz1/Mochi/releases/download/v1.1.0/Mochi-v1.1.0-ESP32-C3-4MB.zip) | 首次烧录和已有设备升级各有一份镜像，请按下方说明选用 |
+
+苹果端的 [Xcode 工程](apple/)随源码提供。两个 ZIP 要等 [GitHub Actions 构建和校验](https://github.com/Yuyuz1/Mochi/actions/workflows/apple.yml)通过后才会出现在本版附件中。下载时请核对发布页的 SHA-256 校验文件。
+
+**蓝牙需手动连接。** 小屏通电后广播 `Mochi`。在助手里点「搜索」，再点目标小屏旁的「连接」。首次无线配对时，按提示输入小屏显示的六位数字。断开、掉线或重启助手后，需要重新搜索和选择。
 
 ## 五个页面
 
@@ -51,7 +67,7 @@
 
 ## 首次烧录
 
-1. 从 [Releases](https://github.com/Yuyuz1/Mochi/releases/latest) 下载文件名含 `ESP32-C3-4MB` 的固件包和含 `Windows-x64` 的桌面包，分别解压。已装好本版固件可直接跳到[首次连接](#首次连接)。
+1. 从 [Releases](https://github.com/Yuyuz1/Mochi/releases/latest) 下载文件名含 `ESP32-C3-4MB` 的固件包并解压，按需下载对应平台的助手。已装好本版固件可直接跳到[首次连接](#首次连接)。
 2. 用 USB 数据线接入主板，在 Windows 设备管理器中确认串口号。关闭占用串口的程序，在解压后的固件目录打开 PowerShell。以下命令使用 Python 3.10 和 [esptool 4.x](https://docs.espressif.com/projects/esptool/en/release-v4/esp32c3/esptool/basic-commands.html)，将 `COM5` 换成自己的串口。
 
 ```powershell
@@ -69,16 +85,21 @@ python -m esptool --chip esp32c3 --port COM5 --baud 460800 write_flash 0x0 Mochi
 
 ## 首次连接
 
-- **电脑**　将 Windows 助手解压到有写入权限的文件夹，双击 `Mochi.exe`。第一次保留 USB 数据线并选择「自动」，看到「USB 已连接」后，助手会保存蓝牙绑定。使用成品助手无需另装 Python。
-- **蓝牙**　小屏通电即开启 BLE。首次绑定完成后可改用充电头供电，助手会在范围内自动重连。也可在「连接方式」里指定「蓝牙」。
-- **手机**　从屏幕读取热点信息，或在助手中点「显示热点信息」。手机连接 `Mochi-` 开头的热点，在浏览器打开 `http://192.168.4.1`。手机可校时、上传图片、控制计时和调光。请妥善保管热点密码。
-- **天气和音频**　天气默认关闭，启用后由助手向 [Open-Meteo](https://open-meteo.com/) 查询。音乐页使用 Windows 默认播放设备的混音，只向小屏发送频段强度。详见[数据与隐私说明](desktop/README.md#选择天气城市)。
+1. **蓝牙**　小屏安装 v1.1.0 固件后通电，在 [Windows](desktop/README.md)、[Android](android/README.md) 或 [iOS 和 macOS](apple/README.md) 助手内搜索。多个设备都叫 `Mochi`，可用旁边的编号和信号强度区分。点目标行的「连接」，按提示完成配对。已通过 USB 绑定的 Windows 用户可直接点选连接。
+2. **切换设备**　小屏一次可连接一台蓝牙设备。先在原助手点「断开」，再在新助手里搜索。小屏会恢复广播，助手不会自动抢连。
+3. **USB**　Windows 助手默认通过数据线连接，同时保存当前用户的蓝牙绑定。需要电脑持续同步天气与音乐时，可以让 Windows 走 USB，手机或 Mac 走蓝牙。
+4. **Wi-Fi**　在小屏读取热点信息，或在 Windows 助手点「显示热点信息」。加入对应的 `Mochi-XXXX` 热点，用手机或 Mac 助手点「连接热点」，也可以在浏览器打开 `http://192.168.4.1`。请妥善保管热点密码。
+
+<img src="previews/Mochi-desktop-bluetooth.png" width="410" alt="Windows 助手蓝牙搜索结果，点击目标设备右侧的连接">
+
+时钟可用四端助手或网页校时。天气查询和音乐频谱采集由 Windows 助手提供。天气默认关闭，启用后通过 [Open-Meteo](https://open-meteo.com/) 查询。音乐页只向小屏发送频段强度。详见[数据与隐私说明](desktop/README.md#选择天气城市)。
 
 ## 升级已有设备
 
 | 要更新的部分 | 操作 |
 | --- | --- |
 | Windows 助手 | 关闭旧助手并替换 `Mochi.exe`。保留原目录中的 `settings.local.json` |
+| Android 和 Apple 助手 | 见 [Android 安装说明](android/README.md)和 [Apple 平台指南](apple/README.md)。首次无线配对需配套的 v1.1.0 固件 |
 | 固件和手机网页 | 关闭助手。确认正在使用相同的 4 MB 默认分区布局且从 app0 启动后，单独更新应用分区 |
 
 在固件目录执行下面的命令，将 `COM5` 换成实际串口。**不要同时写入两份镜像，也无需全片擦除。** 如果分区布局或启动分区不确定，请先备份并核对[构建配置](BUILD.md)。
@@ -95,6 +116,8 @@ python -m esptool --chip esp32c3 --port COM5 --baud 460800 write_flash 0x10000 M
 | --- | --- |
 | [mochi_plus/](mochi_plus/) | Arduino 固件、显示与计时、图片存储、USB 和 BLE 通信，以及嵌入的手机网页 |
 | [desktop/](desktop/) | Python 与 PyQt5 桌面助手、Windows 原生音频模块、离线地名表和测试 |
+| [android/](android/) | Java 原生 Android 助手、安装包构建与协议测试 |
+| [apple/](apple/) | SwiftUI 原生 iOS 与 macOS 助手、Xcode 项目和测试 |
 | [tools/](tools/) | 固件和桌面构建、离线渲染、交互预览、发行包生成 |
 | [previews/](previews/) | 示意图、示例图片与模拟截图 |
 
@@ -105,5 +128,5 @@ python -m esptool --chip esp32c3 --port COM5 --baud 460800 write_flash 0x10000 M
 Mochi 沿用了 Yousuf Amanuel 的 [Clawd Mochi](https://github.com/yousifamanuel/clawd-mochi) 接线方案。感谢上游项目。
 
 - Windows 助手及其专用工具采用 [GPLv3](desktop/LICENSE)。
-- 小屏固件、手机网页和其他原创内容采用 [MIT](mochi_plus/LICENSE)。
+- Android 与 Apple 原生助手、小屏固件、手机网页和其他原创内容采用 [MIT](mochi_plus/LICENSE)。
 - 第三方组件、字体和地名数据保留各自许可。详见[许可范围](LICENSE)与[第三方声明](THIRD_PARTY.md)。

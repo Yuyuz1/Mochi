@@ -1,8 +1,12 @@
 """Assemble Mochi downloads from named files only. Never read user settings or device data."""
 import argparse
 import hashlib
-from pathlib import Path
+import io
+from pathlib import Path, PurePosixPath
+import plistlib
 import re
+import stat
+import struct
 import time
 import zipfile
 
@@ -56,10 +60,79 @@ def add_package(dest, label, files, guide, notices, built_at):
     return name
 
 
+def read_client(path, platform):
+    """Validate a signed APK or a pre-zipped Xcode bundle without repacking it."""
+    data = path.read_bytes()
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries = archive.namelist()
+        if len({entry.casefold() for entry in entries}) != len(entries) or archive.testzip():
+            raise ValueError(f'Corrupt or ambiguous archive: {path.name}')
+        for item in archive.infolist():
+            name = item.filename
+            parts = PurePosixPath(name).parts
+            if (not parts or name.startswith('/') or '..' in parts or '\\' in name or ':' in name or
+                    item.flag_bits & 1 or stat.S_ISLNK(item.external_attr >> 16) or
+                    name.lower().endswith(('.p12', '.p8', '.mobileprovision', '.key', '.jks',
+                                           '.pem', '.keystore', '.provisionprofile', '.local.json',
+                                           '.pfx', '.xcuserstate', '.dat', '.rgb'))):
+                raise ValueError(f'Unexpected file: {name}')
+            check_privacy(archive.read(name), name)
+        if platform == 'Android':
+            required = {'classes.dex', 'AndroidManifest.xml', 'resources.arsc', 'assets/LICENSE.txt'}
+            if not required.issubset(entries) or data[archive.start_dir-16:archive.start_dir] != b'APK Sig Block 42':
+                raise ValueError('Missing Android payload or signing block')
+            manifest = archive.read('AndroidManifest.xml')
+            if any(value.encode('utf-16le') not in manifest for value in ('com.yuyuz1.mochi', VERSION)):
+                raise ValueError('Android manifest identity or version mismatch')
+            notice = 'assets/LICENSE.txt'
+        else:
+            mac = platform == 'macOS'
+            prefix = 'Mochi.app/Contents/' if mac else 'Mochi.app/'
+            info = plistlib.loads(archive.read(prefix + 'Info.plist'))
+            executable = prefix + ('MacOS/Mochi' if mac else 'Mochi')
+            resources = prefix + ('Resources/' if mac else '')
+            notice = resources + 'LICENSE.txt'
+            expected = 'macosx' if mac else 'iphonesimulator'
+            if (info.get('CFBundleIdentifier') != 'com.yuyuz1.mochi' or
+                    info.get('CFBundleShortVersionString') != VERSION or
+                    info.get('DTPlatformName') != expected or
+                    info.get('CFBundleExecutable') != 'Mochi' or
+                    not archive.getinfo(executable).external_attr >> 16 & 0o111):
+                raise ValueError(f'Unexpected Apple bundle or permissions: {platform}')
+            required = {prefix + 'Info.plist', executable, notice,
+                        *(resources + f'mood{i}.png' for i in range(6))}
+            optional = {prefix + 'PkgInfo', prefix + '_CodeSignature/CodeResources',
+                        resources + 'AppIcon.icns', resources + 'Assets.car'}
+            if mac:
+                required.add(prefix + '_CodeSignature/CodeResources')
+                binary = archive.read(executable)
+                magic, count = struct.unpack_from('>II', binary)
+                step = 20 if magic == 0xcafebabe else 32
+                if (magic not in (0xcafebabe, 0xcafebabf) or count != 2 or
+                        {struct.unpack_from('>I', binary, 8 + step * i)[0] for i in range(2)}
+                        != {0x01000007, 0x0100000c}):
+                    raise ValueError('Expected a universal macOS app for x86_64 and arm64')
+            if not required.issubset(entries):
+                raise ValueError(f'Missing Apple bundle files: {platform}')
+            for name in set(entries) - required - optional:
+                if name.endswith('/') and name.startswith(('Mochi.app/', '__MACOSX/')):
+                    continue
+                if name.startswith('__MACOSX/') and PurePosixPath(name).name.startswith('._'):
+                    continue
+                if not re.fullmatch(re.escape(resources) + r'AppIcon[\d@~a-zA-Z_.-]+\.png', name):
+                    raise ValueError(f'Unexpected Apple resource: {name}')
+        license_text = (ROOT / 'mochi_plus/LICENSE').read_text(encoding='utf-8')
+        if archive.read(notice).decode('utf-8').splitlines() != license_text.splitlines():
+            raise ValueError(f'Missing MIT notice: {path.name}')
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, default=ROOT / '.build/desktop-dist/Mochi.exe')
     parser.add_argument('--firmware', type=Path, default=ROOT / '.build/firmware/dist')
+    parser.add_argument('--android', type=Path, help='Directory containing the verified APK')
+    parser.add_argument('--apple', type=Path, help='Directory containing both Xcode ZIPs')
     args = parser.parse_args()
     dest = ROOT / '.build' / 'releases' / TAG
     dest.mkdir(parents=True, exist_ok=True)
@@ -79,10 +152,17 @@ def main():
     manifest = (args.firmware / 'SHA256SUMS.txt').read_text(encoding='ascii')
     if manifest.splitlines() != checksums(images).decode('ascii').splitlines():
         raise ValueError('Firmware checksum mismatch')
+    clients = {}
+    for folder, platform, ext in ((args.android, 'Android', 'apk'),
+                                  (args.apple, 'macOS', 'zip'),
+                                  (args.apple, 'iOS-Simulator', 'zip')):
+        if folder is not None:
+            name = f'Mochi-{TAG}-{platform}.{ext}'
+            clients[name] = read_client(folder / name, platform)
     windows = add_package(dest, 'Windows-x64', {'Mochi.exe': exe}, """
 1. 将压缩包解压到有写入权限的目录，双击 Mochi.exe。无需另装 Python。
-2. 第一次使用请用 USB 数据线连接已烧录配套固件的小屏，选择「自动」。
-3. 看到「USB 已连接」后即可使用。绑定成功后可改用独立供电和蓝牙。
+2. 默认使用 USB 数据线。也可以选「蓝牙」，点「搜索」，找到 Mochi 后点「连接」。
+3. 如需配对，在助手中输入小屏上的六位码。断开、掉线或重启后需手动重新连接蓝牙。
 4. 开机页可选时钟、Mochi 或图片。番茄钟和音乐律动都需手动开启。
 5. 更新时关闭助手，替换 Mochi.exe，保留原目录中的 settings.local.json。
 """, notices, args.exe.stat().st_mtime)
@@ -97,7 +177,12 @@ def main():
 请先核对芯片、Flash 容量、分区和串口。详细步骤和命令见下方安装说明。
 """, {**notices, 'Mochi-wiring.svg': (ROOT / 'previews/Mochi-wiring.svg').read_bytes()},
         (args.firmware / FIRMWARE[0]).stat().st_mtime)
-    manifest = checksums({name: (dest / name).read_bytes() for name in (windows, firmware)})
+    for name, data in clients.items():
+        (dest / name).write_bytes(data)
+    names = [windows, *clients, firmware]
+    if set(p.name for p in dest.iterdir()) - {*names, 'SHA256SUMS.txt'}:
+        raise ValueError('Unexpected files in release folder. Check previous output and platform options.')
+    manifest = checksums({name: (dest / name).read_bytes() for name in names})
     (dest / 'SHA256SUMS.txt').write_bytes(manifest)
     print(dest)
     print(manifest.decode('ascii'), end='')
