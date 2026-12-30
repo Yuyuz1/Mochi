@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="836" viewBox="0 0 1000 836" role="img" aria-labelledby="title description">
+<title id="title">Mochi · ESP32-C3 SuperMini 与 ST7789 接线图</title>
+<desc id="description">背面视角，主板 USB-C 朝上。BL 接 3，CS 接 4，DC 接 1，RST 接 2，SDA 接 10，SCL 接 8，VCC 接 3.3V，GND 接 G。</desc>
+<style>text{font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif} .pin{font-family:Consolas,monospace}</style>
+<rect width="1000" height="836" rx="26" fill="#f2f5f8"/>
+<g fill="#ffffff"><rect x="24" y="24" width="952" height="229" rx="18"/><rect x="24" y="271" width="952" height="480" rx="18"/></g>
+<text x="60" y="70" fill="#16293a" text-anchor="start" font-size="28" font-weight="600" class="">ST7789   /   240 × 240</text>
+<text x="940" y="69" fill="#536778" text-anchor="end" font-size="20" font-weight="500" class="">屏幕背面 · 排针朝上</text>
+<rect x="68" y="150" width="864" height="80" rx="10" fill="#253f68"/>
+<rect x="76" y="92" width="92" height="42" rx="9" fill="#9e5403"/>
+<text x="122" y="121" fill="white" text-anchor="middle" font-size="23" font-weight="700" class="">BL</text>
+<path d="M122 134L122 169" stroke="#9e5403" stroke-width="5" stroke-linecap="round"/>
+<circle cx="122" cy="171" r="10" fill="#ebcf89"/><circle cx="122" cy="171" r="6" fill="#9e5403"/>
+<text x="122" y="213" fill="#f1f7ff" text-anchor="middle" font-size="21" font-weight="600" class="pin">3</text>
+<rect x="184" y="92" width="92" height="42" rx="9" fill="#486183"/>
+<text x="230" y="121" fill="white" text-anchor="middle" font-size="23" font-weight="700" class="">CS</text>
+<path d="M230 134L230 169" stroke="#486183" stroke-width="5" stroke-linecap="round"/>
+<circle cx="230" cy="171" r="10" fill="#ebcf89"/><circle cx="230" cy="171" r="6" fill="#486183"/>
+<text x="230" y="213" fill="#f1f7ff" text-anchor="middle" font-size="21" font-weight="600" class="pin">4</text>
+<rect x="292" y="92" width="92" height="42" rx="9" fill="#145fc1"/>
+<text x="338" y="121" fill="white" text-anchor="middle" font-size="23" font-weight="700" class="">DC</text>
+<path d="M338 134L338 169" stroke="#145fc1" stroke-width="5" stroke-linecap="round"/>
+<circle cx="338" cy="171" r="10" fill="#ebcf89"/><circle cx="338" cy="171" r="6" fill="#145fc1"/>
+<text x="338" y="213" fill="#f1f7ff" text-anchor="middle" font-size="21" font-weight="600" class="pin">1</text>
+<rect x="400" y="92" width="92" height="42" rx="9" fill="#7338ae"/>
+<text x="446" y="121" fill="white" text-anchor="middle" font-size="23" font-weight="700" class="">RST</text>
+<path d="M446 134L446 169" stroke="#7338ae" stroke-width="5" stroke-linecap="round"/>
+<circle cx="446" cy="171" r="10" fill="#ebcf89"/><circle cx="446" cy="171" r="6" fill="#7338ae"/>
+<text x="446" y="213" fill="#f1f7ff" text-anchor="middle" font-size="21" font-weight="600" class="pin">2</text>
+<rect x="508" y="92" width="92" height="42" rx="9" fill="#b94617"/>
+<text x="554" y="121" fill="white" text-anchor="middle" font-size="23" font-weight="700" class="">SDA</text>
+<path d="M554 134L554 169" stroke="#b94617" stroke-width="5" stroke-linecap="round"/>
+<circle cx="554" cy="171" r="10" fill="#ebcf89"/><circle cx="554" cy="171" r="6" fill="#b94617"/>
+<text x="554" y="213" fill="#f1f7ff" text-anchor="middle" font-size="21" font-weight="600" class="pin">10</text>
+<rect x="616" y="92" width="92" height="42" rx="9" fill="#047260"/>
+<text x="662" y="121" fill="white" text-anchor="middle" font-size="23" font-weight="700" class="">SCL</text>
+<path d="M662 134L662 169" stroke="#047260" stroke-width="5" stroke-linecap="round"/>
+<circle cx="662" cy="171" r="10" fill="#ebcf89"/><circle cx="662" cy="171" r="6" fill="#047260"/>
+<text x="662" y="213" fill="#f1f7ff" text-anchor="middle" font-size="21" font-weight="600" class="pin">8</text>
+<rect x="724" y="92" width="92" height="42" rx="9" fill="#ba2641"/>
+<text x="770" y="121" fill="white" text-anchor="middle" font-size="23" font-weight="700" class="">VCC</text>
+<path d="M770 134L770 169" stroke="#ba2641" stroke-width="5" stroke-linecap="round"/>
+<circle cx="770" cy="171" r="10" fill="#ebcf89"/><circle cx="770" cy="171" r="6" fill="#ba2641"/>
+<text x="770" y="213" fill="#f1f7ff" text-anchor="middle" font-size="21" font-weight="600" class="pin">3.3V</text>
+<rect x="832" y="92" width="92" height="42" rx="9" fill="#203142"/>
+<text x="878" y="121" fill="white" text-anchor="middle" font-size="23" font-weight="700" class="">GND</text>
+<path d="M878 134L878 169" stroke="#203142" stroke-width="5" stroke-linecap="round"/>
+<circle cx="878" cy="171" r="10" fill="#ebcf89"/><circle cx="878" cy="171" r="6" fill="#203142"/>
+<text x="878" y="213" fill="#f1f7ff" text-anchor="middle" font-size="21" font-weight="600" class="pin">G</text>
+<text x="60" y="318" fill="#16293a" text-anchor="start" font-size="28" font-weight="600" class="">ESP32-C3 SuperMini</text>
+<text x="940" y="317" fill="#536778" text-anchor="end" font-size="20" font-weight="500" class="">主板背面 · USB-C 朝上</text>
+<rect x="447" y="340" width="106" height="35" rx="6" fill="#8699a9"/>
+<rect x="452" y="340" width="96" height="25" rx="4" fill="#b7c5cf"/>
+<rect x="358" y="360" width="284" height="368" rx="15" fill="#172a37"/>
+<rect x="429" y="407" width="142" height="34" rx="6" fill="#304553"/>
+<text x="500" y="430" fill="#c9d7e4" text-anchor="middle" font-size="18" font-weight="600" class="">USB-C</text>
+<text x="500" y="520" fill="white" text-anchor="middle" font-size="23" font-weight="600" class="">ESP32-C3</text>
+<text x="500" y="552" fill="#afc3cf" text-anchor="middle" font-size="20" font-weight="600" class="">SuperMini</text>
+<path d="M453 643L547 643" stroke="#415867" stroke-width="3" stroke-linecap="round"/>
+<path d="M453 653L547 653" stroke="#415867" stroke-width="3" stroke-linecap="round"/>
+<path d="M453 663L547 663" stroke="#415867" stroke-width="3" stroke-linecap="round"/>
+<path d="M453 673L547 673" stroke="#415867" stroke-width="3" stroke-linecap="round"/>
+<path d="M453 683L547 683" stroke="#415867" stroke-width="3" stroke-linecap="round"/>
+<circle cx="382" cy="391" r="10" fill="#ebcf89"/><circle cx="382" cy="391" r="6" fill="#101c27"/>
+<text x="401" y="398" fill="#92aaba" text-anchor="start" font-size="18" font-weight="500" class="pin">5V</text>
+<path d="M289 435L382 435" stroke="#203142" stroke-width="4" stroke-linecap="round"/>
+<rect x="107" y="417" width="182" height="36" rx="8" fill="#203142"/>
+<text x="198" y="442" fill="white" text-anchor="middle" font-size="19" font-weight="600" class="">GND  /  GND</text>
+<circle cx="382" cy="435" r="10" fill="#ebcf89"/><circle cx="382" cy="435" r="6" fill="#203142"/>
+<text x="401" y="442" fill="white" text-anchor="start" font-size="18" font-weight="500" class="pin">G</text>
+<path d="M289 479L382 479" stroke="#ba2641" stroke-width="4" stroke-linecap="round"/>
+<rect x="107" y="461" width="182" height="36" rx="8" fill="#ba2641"/>
+<text x="198" y="486" fill="white" text-anchor="middle" font-size="19" font-weight="600" class="">VCC  /  3.3 V</text>
+<circle cx="382" cy="479" r="10" fill="#ebcf89"/><circle cx="382" cy="479" r="6" fill="#ba2641"/>
+<text x="401" y="486" fill="white" text-anchor="start" font-size="18" font-weight="500" class="pin">3.3</text>
+<path d="M289 523L382 523" stroke="#486183" stroke-width="4" stroke-linecap="round"/>
+<rect x="107" y="505" width="182" height="36" rx="8" fill="#486183"/>
+<text x="198" y="530" fill="white" text-anchor="middle" font-size="19" font-weight="600" class="">CS  /  GPIO 4</text>
+<circle cx="382" cy="523" r="10" fill="#ebcf89"/><circle cx="382" cy="523" r="6" fill="#486183"/>
+<text x="401" y="530" fill="white" text-anchor="start" font-size="18" font-weight="500" class="pin">4</text>
+<path d="M289 567L382 567" stroke="#9e5403" stroke-width="4" stroke-linecap="round"/>
+<rect x="107" y="549" width="182" height="36" rx="8" fill="#9e5403"/>
+<text x="198" y="574" fill="white" text-anchor="middle" font-size="19" font-weight="600" class="">BL  /  GPIO 3</text>
+<circle cx="382" cy="567" r="10" fill="#ebcf89"/><circle cx="382" cy="567" r="6" fill="#9e5403"/>
+<text x="401" y="574" fill="white" text-anchor="start" font-size="18" font-weight="500" class="pin">3</text>
+<path d="M289 611L382 611" stroke="#7338ae" stroke-width="4" stroke-linecap="round"/>
+<rect x="107" y="593" width="182" height="36" rx="8" fill="#7338ae"/>
+<text x="198" y="618" fill="white" text-anchor="middle" font-size="19" font-weight="600" class="">RST  /  GPIO 2</text>
+<circle cx="382" cy="611" r="10" fill="#ebcf89"/><circle cx="382" cy="611" r="6" fill="#7338ae"/>
+<text x="401" y="618" fill="white" text-anchor="start" font-size="18" font-weight="500" class="pin">2</text>
+<path d="M289 655L382 655" stroke="#145fc1" stroke-width="4" stroke-linecap="round"/>
+<rect x="107" y="637" width="182" height="36" rx="8" fill="#145fc1"/>
+<text x="198" y="662" fill="white" text-anchor="middle" font-size="19" font-weight="600" class="">DC  /  GPIO 1</text>
+<circle cx="382" cy="655" r="10" fill="#ebcf89"/><circle cx="382" cy="655" r="6" fill="#145fc1"/>
+<text x="401" y="662" fill="white" text-anchor="start" font-size="18" font-weight="500" class="pin">1</text>
+<circle cx="382" cy="699" r="10" fill="#ebcf89"/><circle cx="382" cy="699" r="6" fill="#101c27"/>
+<text x="401" y="706" fill="#92aaba" text-anchor="start" font-size="18" font-weight="500" class="pin">0</text>
+<circle cx="618" cy="391" r="10" fill="#ebcf89"/><circle cx="618" cy="391" r="6" fill="#101c27"/>
+<text x="599" y="398" fill="#92aaba" text-anchor="end" font-size="18" font-weight="500" class="pin">5</text>
+<circle cx="618" cy="435" r="10" fill="#ebcf89"/><circle cx="618" cy="435" r="6" fill="#101c27"/>
+<text x="599" y="442" fill="#92aaba" text-anchor="end" font-size="18" font-weight="500" class="pin">6</text>
+<circle cx="618" cy="479" r="10" fill="#ebcf89"/><circle cx="618" cy="479" r="6" fill="#101c27"/>
+<text x="599" y="486" fill="#92aaba" text-anchor="end" font-size="18" font-weight="500" class="pin">7</text>
+<path d="M711 523L618 523" stroke="#047260" stroke-width="4" stroke-linecap="round"/>
+<rect x="711" y="505" width="182" height="36" rx="8" fill="#047260"/>
+<text x="802" y="530" fill="white" text-anchor="middle" font-size="19" font-weight="600" class="">SCL  /  GPIO 8</text>
+<circle cx="618" cy="523" r="10" fill="#ebcf89"/><circle cx="618" cy="523" r="6" fill="#047260"/>
+<text x="599" y="530" fill="white" text-anchor="end" font-size="18" font-weight="500" class="pin">8</text>
+<circle cx="618" cy="567" r="10" fill="#ebcf89"/><circle cx="618" cy="567" r="6" fill="#101c27"/>
+<text x="599" y="574" fill="#92aaba" text-anchor="end" font-size="18" font-weight="500" class="pin">9</text>
+<path d="M711 611L618 611" stroke="#b94617" stroke-width="4" stroke-linecap="round"/>
+<rect x="711" y="593" width="182" height="36" rx="8" fill="#b94617"/>
+<text x="802" y="618" fill="white" text-anchor="middle" font-size="19" font-weight="600" class="">SDA  /  GPIO 10</text>
+<circle cx="618" cy="611" r="10" fill="#ebcf89"/><circle cx="618" cy="611" r="6" fill="#b94617"/>
+<text x="599" y="618" fill="white" text-anchor="end" font-size="18" font-weight="500" class="pin">10</text>
+<circle cx="618" cy="655" r="10" fill="#ebcf89"/><circle cx="618" cy="655" r="6" fill="#101c27"/>
+<text x="599" y="662" fill="#92aaba" text-anchor="end" font-size="18" font-weight="500" class="pin">20</text>
+<circle cx="618" cy="699" r="10" fill="#ebcf89"/><circle cx="618" cy="699" r="6" fill="#101c27"/>
+<text x="599" y="706" fill="#92aaba" text-anchor="end" font-size="18" font-weight="500" class="pin">21</text>
+<text x="500" y="803" fill="#943048" text-anchor="middle" font-size="23" font-weight="600" class="">断电后按引脚标识接线。VCC 接 3.3 V，BL 接 GPIO 3。</text>
+</svg>

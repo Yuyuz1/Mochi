@@ -1,0 +1,109 @@
+# Mochi
+
+一块 240 × 240 的桌面小屏。可以让 Mochi 在桌上眨眼、显示一张喜欢的照片，或在播放音乐时跟着节拍跳动。使用 **ESP32-C3 SuperMini（4 MB）** 和 **ST7789 SPI 彩屏**，配套 Windows 助手与手机网页。
+
+[下载程序和固件](https://github.com/Yuyuz1/Mochi/releases/latest) · [接线图](previews/Mochi-wiring.svg) · [使用说明](使用说明.md) · [构建与更新](BUILD.md) · [版本记录](CHANGELOG.md)
+
+![Mochi 的五个页面，从左到右依次为动态表情、时钟天气、自定义图片、番茄钟与音乐律动](previews/Mochi-gallery.png)
+
+## 五个页面
+
+| 页面 | 亮点 | 断开电脑后 |
+| --- | --- | --- |
+| [Mochi](previews/Mochi-faces.gif) | 手动选择乖巧、开心、好奇、害羞、惊讶或困困 | 循环播放所选表情，断电后记住选择 |
+| [时钟天气](previews/Mochi-clock.png) | 湖畔背景随时段变化。天气支持手动城市、Windows 定位和可选的 IP 粗定位 | 继续走时，天气超过一小时未更新就隐藏。断电后需重新校时 |
+| [自定义图片](previews/Mochi-desktop-photo.png) | 选择 JPG、PNG 或 WebP，裁切铺满或完整显示 | 保存一张静态图片，断电后仍能显示 |
+| [番茄钟](previews/Mochi-focus-tests.png) | 默认专注 25 分钟，短休息 5 分钟，每 4 轮长休息 15 分钟 | 小屏独立计时，切换页面不打断。每段结束后手动开始下一段 |
+| [音乐律动](previews/Mochi-music.gif) | 16 根频谱柱显示电脑正在播放的声音，横线标出峰值 | 需要 Windows 助手持续提供频段数据 |
+
+**开机页面只有时钟、Mochi 和图片。** 番茄钟和音乐律动都从控制页手动开启。切换当前画面不会改变下次开机的选择。
+
+<p align="center">
+  <img src="previews/Mochi-desktop-face.png" width="72%" alt="Windows 助手的 Mochi 表情选择页">
+  <img src="previews/Mochi-mobile-focus.png" width="18%" alt="手机端的番茄钟控制页">
+</p>
+
+所有预览图使用模拟数据。更多画面见[桌面助手](desktop/README.md)和[手机控制页](使用说明.md#开机亮度和手机控制)。
+
+## 硬件接线
+
+准备一块 ESP32-C3 SuperMini、一个 8 针 ST7789 240 × 240 SPI 屏幕、8 根连接线和一根可传输数据的 USB-C 线。**先断电，再按引脚标识接线。** 不同批次排针顺序可能不同。
+
+| 屏幕标识 | ESP32-C3 SuperMini | 用途 |
+| --- | --- | --- |
+| GND | G / GND | 共地 |
+| VCC | **3.3 V / 3V3** | 屏幕供电 |
+| SCL / SCK | GPIO 8 | SPI 时钟 |
+| SDA / MOSI | GPIO 10 | SPI 数据 |
+| RST / RES | GPIO 2 | 复位 |
+| DC | GPIO 1 | 数据与命令选择 |
+| CS | GPIO 4 | 片选 |
+| BL / BLK | GPIO 3 | 背光控制 |
+
+此处 SCL 和 SDA 是 SPI 信号。板上标为 `3.3` 的电源脚与标为 `3` 的 GPIO 是两个不同的引脚。蓝牙使用开发板自带的无线功能。
+
+<details>
+<summary>展开查看背面接线示意图</summary>
+
+![屏幕背面排针朝上，主板背面 USB-C 朝上](previews/Mochi-wiring.svg)
+
+</details>
+
+## 首次烧录
+
+1. 从 [Releases](https://github.com/Yuyuz1/Mochi/releases/latest) 下载文件名含 `ESP32-C3-4MB` 的固件包和含 `Windows-x64` 的桌面包，分别解压。已装好本版固件可直接跳到[首次连接](#首次连接)。
+2. 用 USB 数据线接入主板，在 Windows 设备管理器中确认串口号。关闭占用串口的程序，在解压后的固件目录打开 PowerShell。以下命令使用 Python 3.10 和 [esptool 4.x](https://docs.espressif.com/projects/esptool/en/release-v4/esp32c3/esptool/basic-commands.html)，将 `COM5` 换成自己的串口。
+
+```powershell
+python -m pip install esptool==4.5.1
+python -m esptool --chip esp32c3 --port COM5 flash_id
+```
+
+3. 确认芯片为 ESP32-C3、Flash 为 4 MB。以下命令仅用于新板或已备份的设备，**会覆盖原有引导程序、分区表和设置**。已有 Mochi 请先阅读[升级说明](#升级已有设备)。
+
+```powershell
+python -m esptool --chip esp32c3 --port COM5 --baud 460800 write_flash 0x0 Mochi-Plus-C3-4MB.bin
+```
+
+写入校验通过后等待重启。新板在校时前会显示小屏热点信息。若无法进入烧录模式，按住 BOOT，短按 RESET，松开 BOOT，再确认串口号。
+
+## 首次连接
+
+- **电脑**　将 Windows 助手解压到有写入权限的文件夹，双击 `Mochi.exe`。第一次保留 USB 数据线并选择「自动」，看到「USB 已连接」后，助手会保存蓝牙绑定。使用成品助手无需另装 Python。
+- **蓝牙**　小屏通电即开启 BLE。首次绑定完成后可改用充电头供电，助手会在范围内自动重连。也可在「连接方式」里指定「蓝牙」。
+- **手机**　从屏幕读取热点信息，或在助手中点「显示热点信息」。手机连接 `Mochi-` 开头的热点，在浏览器打开 `http://192.168.4.1`。手机可校时、上传图片、控制计时和调光。请妥善保管热点密码。
+- **天气和音频**　天气默认关闭，启用后由助手向 [Open-Meteo](https://open-meteo.com/) 查询。音乐页使用 Windows 默认播放设备的混音，只向小屏发送频段强度。详见[数据与隐私说明](desktop/README.md#选择天气城市)。
+
+## 升级已有设备
+
+| 要更新的部分 | 操作 |
+| --- | --- |
+| Windows 助手 | 关闭旧助手并替换 `Mochi.exe`。保留原目录中的 `settings.local.json` |
+| 固件和手机网页 | 关闭助手。确认正在使用相同的 4 MB 默认分区布局且从 app0 启动后，单独更新应用分区 |
+
+在固件目录执行下面的命令，将 `COM5` 换成实际串口。**不要同时写入两份镜像，也无需全片擦除。** 如果分区布局或启动分区不确定，请先备份并核对[构建配置](BUILD.md)。
+
+```powershell
+python -m esptool --chip esp32c3 --port COM5 --baud 460800 write_flash 0x10000 Mochi-Plus-app.bin
+```
+
+这种升级保留设置、绑定和已保存的图片。若旧版曾把番茄钟设为开机页面，升级后会回到时钟。重启会结束本次计时，建议等这一轮结束再升级。
+
+## 继续开发
+
+| 目录 | 内容 |
+| --- | --- |
+| [mochi_plus/](mochi_plus/) | Arduino 固件、显示与计时、图片存储、USB 和 BLE 通信，以及嵌入的手机网页 |
+| [desktop/](desktop/) | Python 与 PyQt5 桌面助手、Windows 原生音频模块、离线地名表和测试 |
+| [tools/](tools/) | 固件和桌面构建、离线渲染、交互预览、发行包生成 |
+| [previews/](previews/) | 示意图、示例图片与模拟截图 |
+
+日常开发在 `main` 上继续，首版可从 [v1.0.0](https://github.com/Yuyuz1/Mochi/tree/v1.0.0) 取回。按[构建指南](BUILD.md)安装依赖后，可运行 `python -B -X utf8 -m unittest discover -s desktop` 测试桌面逻辑。运行 `python tools/preview.py` 可在本机预览手机网页，无需连接主板。
+
+## 来源与许可
+
+Mochi 沿用了 Yousuf Amanuel 的 [Clawd Mochi](https://github.com/yousifamanuel/clawd-mochi) 接线方案。感谢上游项目。
+
+- Windows 助手及其专用工具采用 [GPLv3](desktop/LICENSE)。
+- 小屏固件、手机网页和其他原创内容采用 [MIT](mochi_plus/LICENSE)。
+- 第三方组件、字体和地名数据保留各自许可。详见[许可范围](LICENSE)与[第三方声明](THIRD_PARTY.md)。

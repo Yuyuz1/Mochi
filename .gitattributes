@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.png binary
+*.gif binary
+*.ico binary
+*.gz binary
+licenses/*.txt -whitespace
+tools/clock/*-OFL.txt -whitespace
+desktop/LICENSE -whitespace

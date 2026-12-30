@@ -1,0 +1,28 @@
+Mochi licensing
+Copyright (c) 2026 Yuyuz1
+
+Windows companion — GNU GPL version 3 only (GPL-3.0-only)
+
+This license applies to original Mochi work under desktop/ and to
+tools/build_audio.py, tools/build_desktop.py, tools/preview_desktop.py
+and tools/test_audio.cpp. You may redistribute and modify that work
+under version 3 of the GNU General Public License as published by the
+Free Software Foundation. It comes without any warranty, including the
+implied warranties of merchantability and fitness for a particular
+purpose. The full license is in desktop/LICENSE.
+
+Firmware and other original project material — MIT
+
+The firmware in mochi_plus/ and all other original Mochi material outside
+the scope above use the MIT License in mochi_plus/LICENSE. This includes
+the embedded web controller, documentation outside desktop/, remaining
+tools, and original wiring diagram, simulated previews and sample artwork
+in previews/. The firmware retains the upstream copyright notice for
+Clawd Mochi, Copyright (c) 2026 Yousuf Amanuel.
+
+Third-party materials
+
+Third-party software, data, fonts and license texts retain their own
+terms, wherever they appear. See THIRD_PARTY.md and the accompanying
+notices in licenses/ and tools/clock/. These terms also apply to
+third-party components included in binary distributions.
