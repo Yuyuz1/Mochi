@@ -118,12 +118,14 @@ final class Companion: ObservableObject {
         transport = api
         operation = Task {
             do {
-                if let device, let bluetooth { try await bluetooth.connect(device.id) }
+                guard revision == request else { return }
+                if let device, let link = api as? BluetoothLink { try await link.connect(device.id) }
                 guard revision == request else { return }
                 let latest = try await api.state()
                 guard revision == request else { return }
                 panel = latest
-                page = latest.mode
+                // Keep any image prepared offline when the panel is reached.
+                if page != .photo { page = latest.mode }
                 devices = []
                 stage = .connected
                 polling = Task { [weak self] in

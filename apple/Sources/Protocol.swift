@@ -129,9 +129,9 @@ enum Command {
         case let .durations(times): return state.focus.times == times
         case let .photo(line): return line == "PHOTO CLEAR" && !state.photo
         case .timer(.start): return state.focus.status == .running
-        case .timer(.pause): return [.paused, .done].contains(state.focus.status)
+        case .timer(.pause): return state.focus.status == .paused || state.focus.status == .done
         case .timer(.reset): return state.focus.status == .idle && state.focus.rounds == 0
-        case .timer(.skip): return [.idle, .done].contains(state.focus.status)
+        case .timer(.skip): return state.focus.status == .idle || state.focus.status == .done
         }
     }
 

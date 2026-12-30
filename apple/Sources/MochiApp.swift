@@ -50,7 +50,7 @@ private struct Dashboard: View {
                 brand.padding(.bottom, 4)
                 VStack(spacing: 4) {
                     ForEach(Page.allCases, id: \.self) { page in
-                        Button { if model.progress == nil { model.page = page } } label: {
+                        Button { model.page = page } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: page.symbol).frame(width: 20)
                                 Text(page.title).fontWeight(page == model.page ? .semibold : .regular)
@@ -64,7 +64,7 @@ private struct Dashboard: View {
                             .background(.primary.opacity(page == model.page ? 0.09 : 0),
                                         in: RoundedRectangle(cornerRadius: 10))
                             .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).disabled(model.progress != nil)
                     }
                 }
                 Spacer()
@@ -86,7 +86,7 @@ private struct Dashboard: View {
             Divider()
             HStack(spacing: 2) {
                 ForEach(Page.allCases, id: \.self) { page in
-                    Button { if model.progress == nil { model.page = page } } label: {
+                    Button { model.page = page } label: {
                         VStack(spacing: 6) {
                             Image(systemName: page.symbol).font(.system(size: 20, weight: .medium))
                             Text(page == .photo ? "图片" : page.title)
@@ -101,6 +101,7 @@ private struct Dashboard: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(model.progress != nil)
                     .accessibilityLabel(page.title)
                     .accessibilityAddTraits(page == model.page ? .isSelected : [])
                 }
@@ -166,6 +167,9 @@ private struct Dashboard: View {
                 .frame(maxWidth: .infinity)
             }
             .onChange(of: model.page) { _ in proxy.scrollTo("top", anchor: .top) }
+            .onChange(of: model.stage) { stage in
+                if stage == .idle || stage == .pairing { proxy.scrollTo("top", anchor: .top) }
+            }
         }
         .overlay(alignment: .bottom) {
             if let notice = model.notice {
@@ -227,7 +231,7 @@ private struct ConnectionView: View {
                     }
                 }
                 if !model.devices.isEmpty {
-                    Text("尾号用于区分设备。若弹出系统配对窗口，请输入目标小屏显示的六位数字。")
+                    Text("名称旁的编号用于区分设备。若弹出系统配对窗口，请输入目标小屏显示的六位数字。")
                         .footnoteStyle()
                 }
             case .connecting, .pairing:
