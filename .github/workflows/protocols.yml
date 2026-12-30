@@ -8,6 +8,7 @@ on:
       - 'android/**'
       - 'apple/**'
       - 'tools/preview.py'
+      - 'tools/test_hotspot.cpp'
       - 'mochi_plus/**'
       - '.github/workflows/protocols.yml'
   pull_request:
@@ -15,6 +16,7 @@ on:
       - 'android/**'
       - 'apple/**'
       - 'tools/preview.py'
+      - 'tools/test_hotspot.cpp'
       - 'mochi_plus/**'
       - '.github/workflows/protocols.yml'
 
@@ -29,6 +31,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test hotspot password changes and reboot persistence
+        run: |
+          g++ -std=c++11 -Wall -Wextra -Werror tools/test_hotspot.cpp -o "$RUNNER_TEMP/mochi-hotspot"
+          "$RUNNER_TEMP/mochi-hotspot"
       - name: Exercise Swift BLE frames and the loopback panel
         run: |
           swiftc -swift-version 5 -parse-as-library -DPROTOCOL_TESTS \

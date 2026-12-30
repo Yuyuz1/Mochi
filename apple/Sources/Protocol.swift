@@ -84,6 +84,7 @@ struct Panel: Decodable {
     let face: Mood
     let brightness: Int
     let online, usb, ble: Bool
+    let apKey, pair: Bool?
     let time, weather: Bool
     let temp10, code: Int
     let playing, audio: Bool

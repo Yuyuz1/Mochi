@@ -6,21 +6,23 @@
 
 ![Mochi 的五个页面，从左到右依次为动态表情、时钟天气、自定义图片、番茄钟与音乐律动](previews/Mochi-gallery.png)
 
-## v1.1.0 下载
+## v1.1.1 下载
 
-[版本说明与 SHA-256 校验文件](https://github.com/Yuyuz1/Mochi/releases/tag/v1.1.0) · [升级已有设备](#升级已有设备)
+[版本说明与 SHA-256 校验文件](https://github.com/Yuyuz1/Mochi/releases/tag/v1.1.1) · [升级已有设备](#升级已有设备)
 
 | 平台 | 安装与连接 |
 | --- | --- |
-| [Windows x64](https://github.com/Yuyuz1/Mochi/releases/download/v1.1.0/Mochi-v1.1.0-Windows-x64.zip) | 解压后运行 `Mochi.exe`。默认用 USB，也可以[手动搜索蓝牙](desktop/README.md#连接小屏) |
-| [Android 9+](https://github.com/Yuyuz1/Mochi/releases/download/v1.1.0/Mochi-v1.1.0-Android.apk) | [测试签名 APK](android/README.md)，可通过系统安装器安装。支持蓝牙和小屏热点 |
-| [macOS 13+](apple/README.md) | [用 Xcode 构建](apple/README.md#从源码构建)，或在[发布页](https://github.com/Yuyuz1/Mochi/releases/tag/v1.1.0)查找 `macOS.zip`。通用构建支持 Apple 芯片和 Intel，采用临时签名，未经 Apple 公证 |
+| [Windows x64](https://github.com/Yuyuz1/Mochi/releases/download/v1.1.1/Mochi-v1.1.1-Windows-x64.zip) | 解压后运行 `Mochi.exe`。默认用 USB，也可以[手动搜索蓝牙](desktop/README.md#连接小屏) |
+| [Android 9+](https://github.com/Yuyuz1/Mochi/releases/download/v1.1.1/Mochi-v1.1.1-Android.apk) | [测试签名 APK](android/README.md)，可通过系统安装器安装。支持蓝牙和小屏热点 |
+| [macOS 13+](apple/README.md) | [用 Xcode 构建](apple/README.md#从源码构建)，或在[发布页](https://github.com/Yuyuz1/Mochi/releases/tag/v1.1.1)查找 `macOS.zip`。通用构建支持 Apple 芯片和 Intel，采用临时签名，未经 Apple 公证 |
 | [iOS / iPadOS 16+](apple/README.md) | iPhone 和 iPad 真机需用 Xcode 签名运行，也可用小屏网页。文件名以 `iOS-Simulator.zip` 结尾的包只能在 Mac 的 iOS 模拟器中运行 |
-| [ESP32-C3 固件](https://github.com/Yuyuz1/Mochi/releases/download/v1.1.0/Mochi-v1.1.0-ESP32-C3-4MB.zip) | 首次烧录和已有设备升级各有一份镜像，请按下方说明选用 |
+| [ESP32-C3 固件](https://github.com/Yuyuz1/Mochi/releases/download/v1.1.1/Mochi-v1.1.1-ESP32-C3-4MB.zip) | 首次烧录和已有设备升级各有一份镜像，请按下方说明选用 |
 
 苹果端的 [Xcode 工程](apple/)随源码提供。两个 ZIP 要等 [GitHub Actions 构建和校验](https://github.com/Yuyuz1/Mochi/actions/workflows/apple.yml)通过后才会出现在本版附件中。下载时请核对发布页的 SHA-256 校验文件。
 
 **蓝牙需手动连接。** 小屏通电后广播 `Mochi`。在助手里点「搜索」，再点目标小屏旁的「连接」。首次无线配对时，按提示输入小屏显示的六位数字。断开、掉线或重启助手后，需要重新搜索和选择。
+
+**新板的 Wi-Fi 热点默认密码为 `88888888`。** 知道密码的人可以通过网页控制小屏，请在首次使用时[修改热点密码](使用说明.md#修改热点密码)。同布局设备只升级应用分区会保留原有有效密码。
 
 ## 五个页面
 
@@ -85,10 +87,11 @@ python -m esptool --chip esp32c3 --port COM5 --baud 460800 write_flash 0x0 Mochi
 
 ## 首次连接
 
-1. **蓝牙**　小屏安装 v1.1.0 固件后通电，在 [Windows](desktop/README.md)、[Android](android/README.md) 或 [iOS 和 macOS](apple/README.md) 助手内搜索。多个设备都叫 `Mochi`，可用旁边的编号和信号强度区分。点目标行的「连接」，按提示完成配对。已通过 USB 绑定的 Windows 用户可直接点选连接。
+1. **蓝牙**　小屏安装 v1.1.1 固件后通电，在 [Windows](desktop/README.md)、[Android](android/README.md) 或 [iOS 和 macOS](apple/README.md) 助手内搜索。多个设备都叫 `Mochi`，可用旁边的编号和信号强度区分。点目标行的「连接」，按提示完成配对。已通过 USB 绑定的 Windows 用户可直接点选连接。
 2. **切换设备**　小屏一次可连接一台蓝牙设备。先在原助手点「断开」，再在新助手里搜索。小屏会恢复广播，助手不会自动抢连。
 3. **USB**　Windows 助手默认通过数据线连接，同时保存当前用户的蓝牙绑定。需要电脑持续同步天气与音乐时，可以让 Windows 走 USB，手机或 Mac 走蓝牙。
-4. **Wi-Fi**　在小屏读取热点信息，或在 Windows 助手点「显示热点信息」。加入对应的 `Mochi-XXXX` 热点，用手机或 Mac 助手点「连接热点」，也可以在浏览器打开 `http://192.168.4.1`。请妥善保管热点密码。
+4. **Wi-Fi**　在小屏读取热点信息，或在 Windows 助手点「显示热点信息」。加入对应的 `Mochi-XXXX` 热点，用手机或 Mac 助手点「连接热点」，也可以在浏览器打开 `http://192.168.4.1`。
+5. **更改密码**　Windows 可通过 USB 或已认证的蓝牙连接，点左侧「改密码」。Android、iOS 和 macOS 请通过蓝牙连接后找到「Wi-Fi 热点」或「Wi-Fi 热点密码」。输入两遍新密码，保存后用新密码重新加入热点。详见[各端入口与密码规则](使用说明.md#修改热点密码)。
 
 <img src="previews/Mochi-desktop-bluetooth.png" width="410" alt="Windows 助手蓝牙搜索结果，点击目标设备右侧的连接">
 
@@ -99,7 +102,7 @@ python -m esptool --chip esp32c3 --port COM5 --baud 460800 write_flash 0x0 Mochi
 | 要更新的部分 | 操作 |
 | --- | --- |
 | Windows 助手 | 关闭旧助手并替换 `Mochi.exe`。保留原目录中的 `settings.local.json` |
-| Android 和 Apple 助手 | 见 [Android 安装说明](android/README.md)和 [Apple 平台指南](apple/README.md)。首次无线配对需配套的 v1.1.0 固件 |
+| Android 和 Apple 助手 | 见 [Android 安装说明](android/README.md)和 [Apple 平台指南](apple/README.md)。首次无线配对需要 v1.1.0 或更新的固件。修改热点密码需 v1.1.1 或更新的固件 |
 | 固件和手机网页 | 关闭助手。确认正在使用相同的 4 MB 默认分区布局且从 app0 启动后，单独更新应用分区 |
 
 在固件目录执行下面的命令，将 `COM5` 换成实际串口。**不要同时写入两份镜像，也无需全片擦除。** 如果分区布局或启动分区不确定，请先备份并核对[构建配置](BUILD.md)。

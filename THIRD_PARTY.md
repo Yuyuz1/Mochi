@@ -1,6 +1,6 @@
 # Mochi 第三方组件与署名
 
-Mochi v1.1.0 的[项目许可范围](LICENSE)分为两部分。Windows 助手及其专用工具采用 [GPL-3.0-only](desktop/LICENSE)，Android 与 Apple 助手、固件、手机控制页和其他项目原创内容采用 [MIT](mochi_plus/LICENSE)。第三方组件、数据和字体各自保留原许可。下表列出本版所用的主要组件和来源，许可原文及上游声明随项目一同提供。
+Mochi v1.1.1 的[项目许可范围](LICENSE)分为两部分。Windows 助手及其专用工具采用 [GPL-3.0-only](desktop/LICENSE)，Android 与 Apple 助手、固件、手机控制页和其他项目原创内容采用 [MIT](mochi_plus/LICENSE)。第三方组件、数据和字体各自保留原许可。下表列出本版所用的主要组件和来源，许可原文及上游声明随项目一同提供。
 
 ## 项目来源与图片
 
@@ -58,4 +58,4 @@ This product includes cryptographic software written by Eric Young (eay@cryptsof
 
 ## 对应源码与重新构建
 
-本版源码可从 [Mochi v1.1.0](https://github.com/Yuyuz1/Mochi/tree/v1.1.0) 获取。[构建说明](https://github.com/Yuyuz1/Mochi/blob/v1.1.0/BUILD.md)介绍固件、音频模块和四端助手的构建步骤。上表链接提供所用依赖的项目和源码入口。若要替换 Qt 或 Arduino 核心，可使用兼容版本按构建说明重新构建。再分发时请保留适用的许可证、署名和对应源码信息，按实际打包的组件核对各自的条款。
+本版源码可从 [Mochi v1.1.1](https://github.com/Yuyuz1/Mochi/tree/v1.1.1) 获取。[构建说明](https://github.com/Yuyuz1/Mochi/blob/v1.1.1/BUILD.md)介绍固件、音频模块和四端助手的构建步骤。上表链接提供所用依赖的项目和源码入口。若要替换 Qt 或 Arduino 核心，可使用兼容版本按构建说明重新构建。再分发时请保留适用的许可证、署名和对应源码信息，按实际打包的组件核对各自的条款。

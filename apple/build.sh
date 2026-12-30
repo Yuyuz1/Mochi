@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$PWD/.build/apple-v11"
 project="$PWD/apple/Mochi.xcodeproj"
-version=1.1.0
+version=1.1.1
 if [[ -f VERSION ]] && [[ "$(tr -d '[:space:]' < VERSION)" != "$version" ]]; then
     echo "VERSION and Apple release version differ." >&2
     exit 1
@@ -25,8 +25,13 @@ build_app() {
     local scheme="$1" platform="$2" destination="$3"
     shift 3
     local output="$out/products/$platform"
+    # A regular Xcode build can retain absolute object and Swift module
+    # paths in its debug map. Strip them before Xcode signs the app.
     xcodebuild -project "$project" -scheme "$scheme" -configuration Release \
         -destination "$destination" -derivedDataPath "$out/DerivedData/$platform" \
+        GCC_GENERATE_DEBUGGING_SYMBOLS=NO SWIFT_SERIALIZE_DEBUGGING_OPTIONS=NO DEBUG_INFORMATION_FORMAT= \
+        DEPLOYMENT_LOCATION=NO DEPLOYMENT_POSTPROCESSING=YES SET_OWNER_GROUP=NO \
+        STRIP_INSTALLED_PRODUCT=YES STRIP_STYLE=all COPY_PHASE_STRIP=YES \
         CONFIGURATION_BUILD_DIR="$output" ONLY_ACTIVE_ARCH=NO "$@" build
     local app="$output/Mochi.app"
     local plist="$app/Info.plist"

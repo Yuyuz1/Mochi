@@ -160,6 +160,66 @@ public final class ProtocolTest {
         System.out.println("PASS simulated BLE commands, 192 photo blocks, cancellation and failed acknowledgements");
     }
 
+    static void hotspot(JSONObject initial) throws Exception {
+        JSONObject state = new JSONObject(initial.toString());
+        state.remove("apKey");
+        String sample = "Az09!~#&";
+        Panel http = new Panel((Panel.Connection) url -> {
+            throw new AssertionError("Hotspot credentials must never use HTTP");
+        });
+        rejects(Panel.Rejected.class, () -> http.setHotspotPassword(sample));
+        rejects(Panel.Rejected.class, http::showHotspot);
+        int[] writes = {0};
+        String[] answer = {"APKEY OK"};
+        Panel link = new Panel((command, expected) -> {
+            if ("INFO".equals(command)) return "STATE " + state;
+            if ("PAIR".equals(command)) {
+                assert expected == null;
+                state.put("pair", true);
+                return null;
+            }
+            assert "APKEY ".equals(expected);
+            assert command.startsWith("APKEY ");
+            roundTrip(command, 23);
+            writes[0]++;
+            if (writes[0] == 2) {
+                assert command.length() == 6 + 126;
+                assert command.substring(6).matches("(7e){63}");
+            } else assert command.equals("APKEY 417a3039217e2326");
+            if (answer[0] == null) throw new IOException("timeout");
+            return answer[0];
+        });
+        rejects(Panel.Rejected.class, () -> link.setHotspotPassword(sample));
+        assert !link.state().apKey;
+        link.showHotspot();
+        assert link.state().pair;
+        rejects(Panel.Rejected.class, () -> link.setHotspotPassword(sample));
+        state.put("apKey", "true");
+        assert !link.state().apKey;
+        state.put("apKey", true);
+        assert link.state().apKey;
+        String max = new String(new char[63]).replace('\0', '~');
+        for (String bad : new String[]{"", "1234567", max + "x", " " + sample, sample + " ",
+                "1234 5678", sample + "\n", sample + "\u007f", sample + "中", sample + "！"})
+            rejects(IllegalArgumentException.class, () -> link.setHotspotPassword(bad));
+        assert writes[0] == 0;
+        assert link.setHotspotPassword(sample);
+        assert link.setHotspotPassword(max);
+        answer[0] = "APKEY SAME";
+        assert !link.setHotspotPassword(sample);
+        answer[0] = "APKEY ERROR";
+        rejects(Panel.Rejected.class, () -> link.setHotspotPassword(sample));
+        answer[0] = "APKEY OK extra";
+        rejects(IOException.class, () -> link.setHotspotPassword(sample));
+        answer[0] = null;
+        rejects(IOException.class, () -> link.setHotspotPassword(sample));
+        state.put("apKey", false);
+        assert !link.state().apKey;
+        rejects(Panel.Rejected.class, () -> link.setHotspotPassword(sample));
+        assert writes[0] == 6;
+        System.out.println("PASS hotspot BLE-only guard, legacy firmware, password limits, PAIR, exact replies and no retries");
+    }
+
     static void wifi(Panel link, byte[] image) throws Exception {
         assert link.state().mode == 0;
         for (int i = 0; i < 5; i++) {
@@ -233,6 +293,7 @@ public final class ProtocolTest {
         }
         JSONObject state = new JSONObject(new String(data, StandardCharsets.UTF_8));
         ble(state, image);
+        hotspot(state);
         rejects(JSONException.class, () -> new Panel.State(new JSONObject(state.toString()).put("home", "music")));
         rejects(JSONException.class, () -> new Panel.State(new JSONObject(state.toString()).put("version", 9)));
         rejects(JSONException.class, () -> new Panel.State(new JSONObject(state.toString()).put("face", 6)));

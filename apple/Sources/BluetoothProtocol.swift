@@ -1,5 +1,27 @@
 import Foundation
 
+// Keep password changes out of Command and its cleartext HTTP routes.
+enum HotspotPassword {
+    enum Result { case saved, unchanged }
+
+    static func valid(_ password: String) -> Bool {
+        (8...63).contains(password.utf8.count) && password.utf8.allSatisfy { (33...126).contains($0) }
+    }
+
+    @MainActor
+    static func change(_ password: String,
+                       using exchange: (String, String) async throws -> String) async throws -> Result {
+        guard valid(password) else { throw PanelError.invalid }
+        let encoded = password.utf8.map { String(format: "%02x", $0) }.joined()
+        switch try await exchange("APKEY " + encoded, "APKEY ") {
+        case "APKEY OK": return .saved
+        case "APKEY SAME": return .unchanged
+        case "APKEY ERROR": throw PanelError.rejected
+        default: throw PanelError.incompatible
+        }
+    }
+}
+
 // The operating system protects the BLE connection. No application passcode
 // or device address is persisted. Each command is one bounded ASCII message.
 enum BLEMessage {

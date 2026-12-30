@@ -15,6 +15,7 @@ from serial.tools import list_ports
 import sources
 import wireless
 from city_label import city_packet
+from hotspot import PasswordChange, valid_password
 from modes import HOME_MODES, MODES
 from music import BAND_COUNT, Music
 from photo import PIXELS, Upload
@@ -81,6 +82,7 @@ def parse_message(hub, text):
         try:
             state = json.loads(text[6:])
             if (not isinstance(state, dict) or state.get('mode') not in MODES
+                    or type(state.get('apKey', False)) is not bool
                     or type(state.get('face')) is not int
                     or not 0 <= state['face'] <= 5 or not valid_extras(state)):
                 return ''
@@ -114,7 +116,7 @@ class Link:
             self.partial = b''
         if not self.partial.endswith(b'\n'):
             return ''
-        text = self.partial.decode('ascii', errors='ignore').strip()
+        text = self.partial.decode('ascii', errors='replace').rstrip('\r\n')
         self.partial = b''
         return parse_message(self.hub, text)
 
@@ -170,6 +172,8 @@ class Hub:
         self.event_revision = None
         self.request = None
         self.pin_request = None
+        self.hotspot_available = False
+        self.password_change = None
         self.bridge = threading.Thread(target=self.connection_loop, daemon=True)
         self.music = Music(self.set, self.stop)
         self.music_thread = threading.Thread(target=self.music.run, daemon=True)
@@ -197,7 +201,26 @@ class Hub:
         if key == 'device':
             self.device_music = value.get('mode') == 'music' and value.get('bands') == BAND_COUNT
             self.focus_running = value.get('focus', {}).get('status') == 'running'
+            self.hotspot_available = value.get('apKey') is True
         self.notices.put((key, value))
+
+    def change_password(self, password):
+        if not valid_password(password):
+            return
+        with self.connection_lock:
+            if (not self.connected or not self.active(self.event_revision)
+                    or not self.hotspot_available or self.password_change is not None):
+                return
+            self.password_change = PasswordChange(password)
+            return self.password_change.token
+
+    def finish_password(self, result='unconfirmed'):
+        with self.connection_lock:
+            if result == 'unconfirmed':
+                self.hotspot_available = False
+            if self.password_change:
+                self.set('hotspot', (self.password_change.token, result))
+                self.password_change = None
 
     def upload_photo(self, rgb):
         if not self.connected or len(rgb) != PIXELS * 3:
@@ -478,6 +501,7 @@ class Hub:
                 self.connected = False
                 self.finish_upload()
                 self.set('device', {})
+                self.finish_password()
                 self.set('signal', None)
                 while not self.cmd.empty():
                     self.cmd.get_nowait()
@@ -510,6 +534,9 @@ class Hub:
             while not self.cmd.empty() and self.active(revision):
                 await link.send(self.cmd.get_nowait())
                 info = 0
+            change = self.password_change
+            if change and self.active(revision):
+                await change.send_once(link)
             job = self.upload
             if job:
                 command = job.command(time.monotonic())
@@ -538,8 +565,16 @@ class Hub:
             message = await link.read(.012 if streaming else .05)
             if link.wireless:
                 message = parse_message(self, message)
+            if change and self.active(revision):
+                result = change.response(message)
+                if result:
+                    self.finish_password(result)
+                    info = 0
+                    last_reply = now
+                    continue
             if message == HANDSHAKE:
                 # Boot notification on a CDC port that survived a board reset.
+                self.finish_password()
                 self.finish_upload()
                 self.device_music = False
                 info = sync_due = weather_due = 0

@@ -165,6 +165,7 @@ def main():
 3. 如需配对，在助手中输入小屏上的六位码。断开、掉线或重启后需手动重新连接蓝牙。
 4. 开机页可选时钟、Mochi 或图片。番茄钟和音乐律动都需手动开启。
 5. 更新时关闭助手，替换 Mochi.exe，保留原目录中的 settings.local.json。
+6. 新板热点默认密码为 88888888。请通过 USB 或蓝牙连接，在左侧点「改密码」及时更换。修改后需要用新密码重新加入热点。
 """, notices, args.exe.stat().st_mtime)
     firmware = add_package(dest, 'ESP32-C3-4MB', images, """
 仅适用于 ESP32-C3 SuperMini 4 MB 与 ST7789 240 × 240 SPI 屏幕。接线见 Mochi-wiring.svg。
@@ -173,6 +174,9 @@ def main():
 
 新板首次初始化  Mochi-Plus-C3-4MB.bin  写入 0x0，会覆盖旧分区表及设置。
 同布局设备升级  Mochi-Plus-app.bin     写入 0x10000，仅适用于从 app0 启动的设备。
+
+新板 Wi-Fi 热点初始密码为 88888888。请及时通过 USB 或已配对的蓝牙在助手内修改。
+只升级应用分区会保留已有的有效密码。可通过助手让小屏显示当前密码。
 
 请先核对芯片、Flash 容量、分区和串口。详细步骤和命令见下方安装说明。
 """, {**notices, 'Mochi-wiring.svg': (ROOT / 'previews/Mochi-wiring.svg').read_bytes()},

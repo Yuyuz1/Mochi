@@ -18,6 +18,7 @@ struct ProtocolTests {
         precondition((try? BLEMessage.fragments("INFO\n", limit: 20)) == nil)
         precondition((try? BLEMessage.fragments(String(repeating: "A", count: 833), limit: 20)) == nil)
         precondition((try? Panel.decode(Data("{}".utf8))) == nil)
+        try await testHotspot()
 
         let commands: [(Command, String)] = [
             (.state, "INFO"), (.page(.focus), "MODE focus"), (.home(.photo), "HOME photo"),
@@ -59,10 +60,66 @@ struct ProtocolTests {
         }
     }
 
+    static func testHotspot() async throws {
+        let state = """
+        {"version":4,"mode":"clock","home":"clock","face":0,"brightness":50,
+         "online":false,"usb":false,"ble":false,"time":false,"weather":false,
+         "temp10":0,"code":0,"playing":false,"audio":false,"storage":true,"photo":false,
+         "photoId":"","focus":{"phase":"work","status":"idle","left":1500,"rounds":0,"times":[25,5,15]}}
+        """
+        let legacy = try Panel.decode(Data(state.utf8))
+        precondition(legacy.apKey == nil)
+        let updated = state.replacingOccurrences(of: "\"version\":4", with: "\"version\":4,\"apKey\":true,\"pair\":false")
+        let current = try Panel.decode(Data(updated.utf8))
+        precondition(current.apKey == true && current.pair == false)
+
+        let sample = "Az09!~\\\""
+        let max = String(repeating: "~", count: 63)
+        for invalid in ["", "1234567", max + "!", " 12345678", "12345678 ", "1234567\n", "1234567\u{7f}", "12345678中"] {
+            do {
+                _ = try await HotspotPassword.change(invalid) { _, _ in
+                    preconditionFailure("Invalid password reached the transport")
+                }
+                preconditionFailure("Invalid password accepted")
+            } catch PanelError.invalid { }
+        }
+        let saved = try await HotspotPassword.change(sample) { line, expected in
+            precondition(line == "APKEY 417a3039217e5c22" && expected == "APKEY ")
+            return "APKEY OK"
+        }
+        precondition(saved == .saved)
+        let unchanged = try await HotspotPassword.change(max) { line, _ in
+            precondition(line == "APKEY " + String(repeating: "7e", count: 63))
+            var receiver = BLEAssembly()
+            var assembled: String?
+            for packet in try BLEMessage.fragments(line, limit: 20) {
+                assembled = try receiver.consume(packet)
+            }
+            precondition(assembled == line)
+            return "APKEY SAME"
+        }
+        precondition(unchanged == .unchanged)
+        for reply in ["APKEY ERROR", "APKEY OK extra", "STATE {}", ""] {
+            var writes = 0
+            do {
+                _ = try await HotspotPassword.change(sample) { _, _ in
+                    writes += 1
+                    if reply.isEmpty { throw CancellationError() }
+                    return reply
+                }
+                preconditionFailure("Unconfirmed change reported success")
+            } catch PanelError.rejected { precondition(reply == "APKEY ERROR") }
+            catch PanelError.incompatible { precondition(reply == "APKEY OK extra" || reply == "STATE {}") }
+            catch is CancellationError { precondition(reply.isEmpty) }
+            precondition(writes == 1)
+        }
+        print("Hotspot capability, validation, BLE encoding and acknowledgements passed")
+    }
+
     static func testHTTP(_ port: UInt16, clock: Command, image: PhotoPacket) async throws {
         let api = PanelAPI(testPort: port)
         let initial = try await api.state()
-        precondition(initial.storage && !initial.photo && !initial.time)
+        precondition(initial.storage && !initial.photo && !initial.time && initial.apKey == true)
         let commands: [Command] = [
             clock, .page(.clock), .mood(.shy), .home(.face), .brightness(33),
             .page(.focus), .durations([45, 10, 20]), .timer(.start), .timer(.pause),

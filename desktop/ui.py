@@ -7,12 +7,13 @@ import sys
 import time
 
 from PyQt5.QtCore import QRectF, QRegularExpression, QSize, Qt, QTimer
-from PyQt5.QtGui import (QColor, QIcon, QLinearGradient, QMovie, QPainter,
+from PyQt5.QtGui import (QColor, QIcon, QLinearGradient, QMovie, QPainter, QPalette,
                          QPainterPath, QPen, QPixmap, QRegularExpressionValidator)
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 from PyQt5.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame, QGraphicsDropShadowEffect, QLabel,
                              QLineEdit, QPushButton, QScrollArea, QSizeGrip, QSizePolicy, QSlider,
                              QStackedWidget, QWidget)
+from hotspot import valid_password
 from modes import HOME_MODES, MODES
 from music import BAND_COUNT
 from music_preview import SpectrumBars
@@ -543,20 +544,143 @@ class BluetoothPicker(ConnectionSheet):
         self.owner.connection_pending()
 
 
+class HotspotForm(QWidget):
+    """The device never returns its password. Only a new entry can be submitted."""
+    def __init__(self, hub):
+        super().__init__()
+        self.hub = hub
+        self.pending = None
+        self.unavailable = '请通过 USB 或蓝牙连接小屏。'
+        body = layout(True, self, space=7)
+        header = layout()
+        header.addWidget(label('修改热点密码', 14, bold=True))
+        header.addStretch()
+        self.reveal = button('显示密码', self.toggle, height=24)
+        self.reveal.setCheckable(True)
+        self.reveal.setAutoDefault(False)
+        header.addWidget(self.reveal)
+        body.addLayout(header)
+        inputs = layout(space=8)
+        self.password, self.confirm = QLineEdit(), QLineEdit()
+        for field, title in ((self.password, '新密码'), (self.confirm, '再次输入新密码')):
+            field.setAccessibleName(title)
+            field.setPlaceholderText(title)
+            field.setFont(font(13))
+            field.setFixedHeight(36)
+            field.setEchoMode(QLineEdit.Password)
+            field.setInputMethodHints(Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase)
+            palette = field.palette()
+            palette.setColor(QPalette.PlaceholderText, QColor('#777A81'))
+            field.setPalette(palette)
+            field.setStyleSheet("""
+                QLineEdit {background:white;color:#222326;border:1px solid #D9DADD;border-radius:8px;padding:0 10px}
+                QLineEdit:focus {border-color:#74767C}
+                QLineEdit:disabled {background:#F6F6F7;border-color:#EBEBEE}
+            """)
+            field.textChanged.connect(self.validate)
+            inputs.addWidget(field, 1)
+        self.password.returnPressed.connect(self.confirm.setFocus)
+        self.confirm.returnPressed.connect(self.submit)
+        body.addLayout(inputs)
+        actions = layout(space=10)
+        self.feedback = label('', 12, GRAY)
+        self.feedback.setWordWrap(True)
+        self.feedback.setMinimumHeight(36)
+        actions.addWidget(self.feedback, 1)
+        self.save = button('保存密码', self.submit, """
+            QPushButton {background:#222326;color:white;border:0;border-radius:8px;padding:0 15px}
+            QPushButton:hover {background:#38393B}
+            QPushButton:focus {border:2px solid #75767B}
+            QPushButton:disabled {background:#EDEDEF;color:#88898E}
+        """)
+        self.save.setAutoDefault(False)
+        actions.addWidget(self.save)
+        body.addLayout(actions)
+        self.validate()
+
+    def toggle(self, visible):
+        self.reveal.setText('隐藏密码' if visible else '显示密码')
+        for field in (self.password, self.confirm):
+            field.setEchoMode(QLineEdit.Normal if visible else QLineEdit.Password)
+
+    def clear(self):
+        self.reveal.setChecked(False)
+        self.toggle(False)
+        self.password.setText('')
+        self.confirm.setText('')
+        self.validate()
+
+    def device(self, ready, data):
+        reason = ''
+        if not ready:
+            reason = '请通过 USB 或蓝牙连接小屏。'
+        elif data.get('apKey') is not True:
+            reason = '修改密码需要 v1.1.1 或更高版本的小屏固件。'
+        if self.unavailable != reason:
+            self.unavailable = reason
+            self.clear()
+
+    def note(self, text, color=GRAY):
+        self.feedback.setText(text)
+        self.feedback.setStyleSheet(f'color:{color};background:transparent')
+
+    def validate(self):
+        enabled = not self.unavailable and self.pending is None
+        for control in (self.password, self.confirm, self.reveal):
+            control.setEnabled(enabled)
+        text, confirm = self.password.text(), self.confirm.text()
+        valid = valid_password(text)
+        self.save.setEnabled(enabled and valid and text == confirm)
+        if self.unavailable:
+            self.note(self.unavailable)
+        elif self.pending is not None:
+            self.note('正在等待小屏确认…')
+        elif text and not valid:
+            self.note('请填 8–63 位半角英文字母、数字或符号，不含空格。', '#AB4928')
+        elif confirm and text != confirm:
+            self.note('两次输入的密码不一致。', '#AB4928')
+        else:
+            self.note('8–63 位半角英文字母、数字或符号，不含空格。\n修改后请用新密码重新加入热点。')
+
+    def submit(self):
+        if not self.save.isEnabled():
+            return
+        self.pending = self.hub.change_password(self.password.text())
+        self.clear()
+        if self.pending is None:
+            self.note('未发送，请确认小屏连接后重试。', '#AB4928')
+
+    def result(self, token, result):
+        if token is not self.pending:
+            return
+        self.pending = None
+        self.validate()
+        if result == 'saved':
+            self.note('密码已保存。请用新密码重新加入热点。', '#137751')
+        elif result == 'same':
+            self.note('与当前密码相同，热点保持连接。', '#137751')
+        elif result == 'failed':
+            self.note('小屏未保存密码。请确认没有设备在传图后重试。', '#AB4928')
+        else:
+            self.note('未收到确认，请在小屏上查看热点信息。', '#AB4928')
+
+
 class ConnectionGuide(ConnectionSheet):
-    """Keep the current page active and show only public hotspot information."""
+    """Connect other clients or change the hotspot over USB or authenticated BLE."""
     def __init__(self, owner):
         super().__init__(owner, '连接手机和 Mac', 'devices')
-        self.setFixedHeight(492)
+        self.setFixedHeight(540)
+        self.dismiss.setDefault(False)
+        self.dismiss.setAutoDefault(False)
         body = self.body
         body.addWidget(label('通过蓝牙连接', 14, bold=True))
         body.addSpacing(6)
-        intro = label('在手机或 Mac 的 Mochi 助手里搜索蓝牙设备，点选 Mochi。首次配对时，按系统提示输入小屏上的六位配对码。', 13, '#5D6066')
+        intro = label('在助手里搜索并点选 Mochi，首次配对需输入小屏上的六位码。小屏一次只能连接一台蓝牙设备。', 13, '#5D6066')
         intro.setWordWrap(True)
         body.addWidget(intro)
-        body.addSpacing(15)
+        body.addSpacing(12)
         body.addWidget(divider())
-        body.addSpacing(15)
+        body.addSpacing(12)
         body.addWidget(label('通过 Wi-Fi 热点连接', 14, bold=True))
         body.addSpacing(10)
         status = QFrame()
@@ -585,21 +709,26 @@ class ConnectionGuide(ConnectionSheet):
         summary.addWidget(self.pair)
         body.addWidget(status)
         body.addSpacing(12)
-        text = label('点「显示热点信息」查看密码，连接小屏的 Mochi- 热点。若提示无法上网，请保持连接。在浏览器打开以下地址。', 13, '#5D6066')
+        text = label('加入小屏上显示的 Mochi- 热点，若提示无法上网，请保持连接。', 13, '#5D6066')
         text.setWordWrap(True)
         body.addWidget(text)
-        self.address = label('http://192.168.4.1', 15, bold=True, latin=True)
+        browser = layout(space=6)
+        browser.addWidget(label('用浏览器打开', 13, '#5D6066'))
+        self.address = label('http://192.168.4.1', 14, bold=True, latin=True)
         self.address.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
-        body.addSpacing(5)
-        body.addWidget(self.address)
-        body.addSpacing(20)
+        browser.addWidget(self.address)
+        browser.addStretch()
+        body.addSpacing(3)
+        body.addLayout(browser)
+        body.addSpacing(12)
         body.addWidget(divider())
-        body.addSpacing(14)
-        usage = label('小屏一次只能连接一台蓝牙设备。电脑用 USB 时，手机可用蓝牙。', 12, GRAY)
-        usage.setWordWrap(True)
-        body.addWidget(usage)
+        body.addSpacing(10)
+        self.form = HotspotForm(owner.hub)
+        body.addWidget(self.form)
+        self.finished.connect(self.form.clear)
 
     def device(self, ready, data):
+        self.form.device(ready, data)
         available = ready and data.get('ap', False)
         self.pair.setEnabled(available)
         self.dot.setStyleSheet('border-radius:4px;background:' + ('#22A575' if available else '#A8AAB0'))
@@ -608,7 +737,7 @@ class ConnectionGuide(ConnectionSheet):
             self.details.setText('请先用 USB 或蓝牙连接小屏')
         elif not available:
             self.status.setText('热点未开启')
-            self.details.setText('请重新给小屏通电后再试')
+            self.details.setText('请尝试重新设置密码' if data.get('apKey') is True else '请重新给小屏通电后再试')
         else:
             clients = data.get('stations')
             self.status.setText('小屏热点已开启')
@@ -814,7 +943,17 @@ class Window(QWidget):
         self.pair.setToolTip('在小屏上显示 Wi-Fi 名称、密码和控制页地址，15 秒后恢复')
         self.pair.setIcon(QIcon(glyph('wifi', 18)))
         self.pair.setIconSize(QSize(18, 18))
-        menu.addWidget(self.pair)
+        hotspot = layout(space=3)
+        hotspot.addWidget(self.pair, 1)
+        self.edit_hotspot = button('改密码', self.show_password, """
+            QPushButton {background:transparent;color:#52545B;border:0;padding:0 7px;border-radius:7px}
+            QPushButton:hover {background:#EAEAEB}
+            QPushButton:focus {border:1px solid #B8B9BB}
+        """, 30)
+        self.edit_hotspot.setAccessibleName('修改 Wi-Fi 热点密码')
+        self.edit_hotspot.setToolTip('打开热点设置，修改小屏的 Wi-Fi 密码')
+        hotspot.addWidget(self.edit_hotspot)
+        menu.addLayout(hotspot)
         bottom = layout(True, margins=(9, 2, 9, 2))
         menu.addLayout(bottom)
         bottom.addWidget(divider())
@@ -862,6 +1001,11 @@ class Window(QWidget):
         self.guide.adjustSize()
         self.guide.open()
         self.guide.dismiss.setFocus(Qt.TabFocusReason)
+
+    def show_password(self):
+        self.show_guide()
+        if self.guide.form.password.isEnabled():
+            self.guide.form.password.setFocus(Qt.TabFocusReason)
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -1047,6 +1191,8 @@ class Window(QWidget):
                     self.connection_action()
             elif key == 'device':
                 self.device(data)
+            elif key == 'hotspot':
+                self.guide.form.result(*data)
             elif key == 'upload':
                 progress, message = data
                 self.photo.progress(progress, message)
@@ -1066,6 +1212,7 @@ class Window(QWidget):
 
     def closeEvent(self, event):
         self.timer.stop()
+        self.guide.form.clear()
         self.picker.clear_pin()
         self.hub.music_visible(False)
         self.hub.stop.set()

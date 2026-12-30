@@ -10,6 +10,7 @@ final class Companion: ObservableObject {
     @Published private(set) var stage = Stage.idle
     @Published private(set) var devices: [NearbyPanel] = []
     @Published private(set) var writing = false
+    @Published private(set) var savingPassword = false
     @Published private(set) var progress: Int?
     @Published private(set) var cancelled = false
     @Published private(set) var detail: String?
@@ -25,6 +26,7 @@ final class Companion: ObservableObject {
     private var noticeTask: Task<Void, Never>?
 
     var ready: Bool { panel != nil && !writing }
+    var usingBluetooth: Bool { stage == .connected && bluetooth != nil }
     var status: String {
         switch stage {
         case .idle: return "未连接"
@@ -60,6 +62,7 @@ final class Companion: ObservableObject {
         devices = []
         panel = nil
         writing = false
+        savingPassword = false
         progress = nil
         cancelled = false
         notice = nil
@@ -68,6 +71,15 @@ final class Companion: ObservableObject {
     }
 
     private func report(_ error: Error) {
+        if savingPassword {
+            if case PanelError.rejected = error {
+                inform("小屏未接受新密码，请在小屏上核对热点信息。")
+            } else {
+                disconnect()
+                detail = "未能确认新密码是否已保存。请重新连接蓝牙，在小屏上查看热点密码。"
+            }
+            return
+        }
         switch error {
         case is CancellationError:
             inform("已取消上传")
@@ -79,7 +91,7 @@ final class Companion: ObservableObject {
             let reason: String
             switch error {
             case let issue as BluetoothIssue: reason = issue.message
-            case PanelError.incompatible: reason = "未找到兼容的 Mochi 小屏，请确认已升级到 1.1.0 固件。"
+            case PanelError.incompatible: reason = "未找到兼容的 Mochi 小屏，请确认已升级到 1.1.0 或更高版本固件。"
             case PanelError.unconfirmed: reason = "未收到图片保存结果，请先查看小屏。"
             default: reason = "无法访问小屏。请加入 Mochi 热点，允许本地网络访问后重试。"
             }
@@ -169,6 +181,7 @@ final class Companion: ObservableObject {
             defer {
                 if request == revision {
                     writing = false
+                    savingPassword = false
                     progress = nil
                 }
             }
@@ -193,6 +206,27 @@ final class Companion: ObservableObject {
             guard command.confirmed(by: latest) else { throw PanelError.rejected }
             return latest
         }, note: note)
+    }
+
+    func showHotspot() {
+        guard let bluetooth, ready else { return }
+        run({ _, _ in try await bluetooth.showHotspot() }, note: nil)
+    }
+
+    func changePassword(_ password: String) {
+        guard let bluetooth, ready, panel?.apKey == true, HotspotPassword.valid(password) else { return }
+        run({ _, request in
+            guard let current = self.panel, current.apKey == true else { throw PanelError.rejected }
+            self.savingPassword = true
+            let result = try await bluetooth.changePassword(password)
+            guard request == self.revision else { throw CancellationError() }
+            switch result {
+            case .saved: self.inform("热点密码已更新。请用新密码重新加入 Wi-Fi。")
+            case .unchanged: self.inform("新密码与当前密码相同，热点保持连接。")
+            }
+            // The device confirms the change directly and never returns its password in state.
+            return current
+        }, note: nil)
     }
 
     func upload(_ image: PhotoPacket) {

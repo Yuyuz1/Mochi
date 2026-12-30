@@ -128,7 +128,7 @@ private struct Dashboard: View {
                 .lineLimit(1).minimumScaleFactor(0.75)
             if model.stage != .idle {
                 Button(model.panel == nil ? "取消" : "断开") { model.disconnect() }
-                    .buttonStyle(.bordered).disabled(model.progress != nil)
+                    .buttonStyle(.bordered).disabled(model.progress != nil || model.savingPassword)
                     .accessibilityLabel(model.panel == nil ? "取消连接" : "断开连接")
             }
         }
@@ -172,7 +172,9 @@ private struct Dashboard: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let notice = model.notice {
+            if model.savingPassword {
+                ProgressView("正在保存热点密码…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            } else if let notice = model.notice {
                 Text(notice).font(.callout).multilineTextAlignment(.center)
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(.regularMaterial, in: Capsule()).shadow(color: .black.opacity(0.08), radius: 6)
@@ -201,7 +203,7 @@ private struct ConnectionView: View {
                         Label("连接热点", systemImage: "wifi")
                     }.buttonStyle(.bordered)
                 }
-                Text("蓝牙连接需要小屏固件 1.1.0。使用 Wi-Fi 时，请先在系统设置里加入 Mochi- 开头的热点，并允许本地网络访问。")
+                Text("使用 Wi-Fi 时，请先在系统设置里加入 Mochi- 开头的热点，并允许本地网络访问。要修改热点密码，请通过蓝牙连接固件 1.1.1 或更高版本的小屏。")
                     .footnoteStyle()
             case .scanning, .results:
                 HStack {
@@ -252,6 +254,7 @@ private struct ConnectionView: View {
 private struct SettingsView: View {
     @EnvironmentObject private var model: Companion
     @State private var draft: Double?
+    @State private var hotspot = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -276,8 +279,113 @@ private struct SettingsView: View {
             )) {
                 ForEach(Home.allCases, id: \.self) { home in Text(home.title).tag(home) }
             }.labelsHidden().pickerStyle(.segmented)
+            Button { hotspot = true } label: {
+                Label("Wi-Fi 热点密码", systemImage: "wifi").frame(maxWidth: .infinity)
+            }.buttonStyle(.bordered)
         }
         .disabled(!model.ready)
         .font(.callout)
+        .sheet(isPresented: $hotspot) { HotspotView() }
+        .onChange(of: model.stage) { stage in if stage != .connected { hotspot = false } }
+    }
+}
+
+private struct HotspotView: View {
+    @EnvironmentObject private var model: Companion
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @State private var password = ""
+    @State private var confirmation = ""
+    @State private var revealed = false
+
+    private var valid: Bool { HotspotPassword.valid(password) }
+    private var matches: Bool { password.utf8.elementsEqual(confirmation.utf8) }
+
+    var body: some View {
+        #if os(macOS)
+        form.frame(width: 420)
+        #else
+        ScrollView { form }
+        #endif
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Label("Wi-Fi 热点密码", systemImage: "wifi").font(.headline)
+                Spacer()
+                Button("关闭") { dismiss() }
+            }
+            if model.usingBluetooth {
+                HStack {
+                    Text(model.panel?.pair == true ? "小屏正在显示热点信息" : "当前密码仅在小屏显示")
+                        .footnoteStyle()
+                    Button("在小屏上查看") { model.showHotspot() }
+                        .buttonStyle(.bordered).disabled(!model.ready)
+                }
+                if model.panel?.apKey == true {
+                    editor
+                } else {
+                    Text("如需修改热点密码，请将小屏固件升级至 1.1.1 或更高版本。").footnoteStyle()
+                }
+            } else {
+                Text("密码只能通过配对后的蓝牙修改。请先断开助手的 Wi-Fi 连接，搜索并选择自己的 Mochi 小屏。")
+                    .footnoteStyle()
+                Button("断开并搜索蓝牙") {
+                    dismiss()
+                    model.scan()
+                }.buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(24)
+        .onChange(of: phase) { phase in if phase != .active { revealed = false } }
+        .onDisappear(perform: clear)
+    }
+
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Divider()
+            entry("新密码", text: $password)
+            entry("确认新密码", text: $confirmation)
+            Toggle("显示输入的密码", isOn: $revealed).font(.callout)
+            Text("请输入 8–63 位英文字母、数字或半角符号，不含空格。").footnoteStyle()
+            if !password.isEmpty && !valid {
+                Text("请检查新密码的长度和字符。").font(.footnote).foregroundColor(.orange)
+            } else if !confirmation.isEmpty && !matches {
+                Text("两次输入的密码不一致。").font(.footnote).foregroundColor(.orange)
+            }
+            Text("更改后，连接此热点的设备需要用新密码重新加入 Wi-Fi。").footnoteStyle()
+            Button {
+                model.changePassword(password)
+                clear()
+                dismiss()
+            } label: {
+                Text("保存密码").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!model.ready || !valid || !matches)
+        }
+    }
+
+    @ViewBuilder
+    private func entry(_ title: String, text: Binding<String>) -> some View {
+        let field = Group {
+            if revealed { TextField(title, text: text) }
+            else { SecureField(title, text: text) }
+        }
+        .textFieldStyle(.roundedBorder)
+        .privacySensitive()
+        .autocorrectionDisabled()
+        #if os(iOS)
+        field.keyboardType(.asciiCapable).textInputAutocapitalization(.never)
+        #else
+        field
+        #endif
+    }
+
+    private func clear() {
+        password = ""
+        confirmation = ""
+        revealed = false
     }
 }

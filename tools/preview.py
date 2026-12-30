@@ -235,7 +235,7 @@ def make_server(port=8765, offline=False, ble=False):
     server.state = dict(version=4, music=True, bands=16, mode="clock", home="clock", brightness=78, face=0,
                         faceFrames=0, frames=0, storage=True,
                         online=not offline, usb=not offline and not ble, bt=True, ble=not offline and ble,
-                        time=not offline, weather=not offline, ap=True, pair=offline, up=0, heap=101232,
+                        time=not offline, weather=not offline, ap=True, apKey=True, pair=offline, up=0, heap=101232,
                         stations=1, city=not offline, temp10=216, code=2,
                         audio=False, playing=False)
     if offline:

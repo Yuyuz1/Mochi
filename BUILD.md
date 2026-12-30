@@ -1,6 +1,6 @@
 # Mochi 构建与更新
 
-v1.1.0 的固件和四个平台的助手可以独立构建。以下命令均在仓库根目录运行，Apple 构建使用 Mac 终端，其余示例使用 Windows PowerShell。构建脚本不会打开串口或自动烧录。只想安装成品时，请查看[下载与升级说明](README.md)。
+v1.1.1 的固件和四个平台的助手可以独立构建。以下命令均在仓库根目录运行，Apple 构建使用 Mac 终端，其余示例使用 Windows PowerShell。构建脚本不会打开串口或自动烧录。只想安装成品时，请查看[下载与升级说明](README.md)。
 
 ## 1. 从源码构建固件
 
@@ -77,7 +77,7 @@ python -B -X utf8 android/build.py
 
 第一条命令只需 Python 和 JDK。它用模拟蓝牙和本机 HTTP 服务验证控制指令、分片、传图与取消。首次运行会下载并核对 `org.json:json:20240303`，已有该文件时可加 `--json-jar .build/android-v11/json.jar` 离线测试。独立工具链的构建方法见 [Android 构建说明](android/README.md#从源码构建)。
 
-第二条命令编译、签名并检查 APK，输出 `.build/android-v11/dist/Mochi-v1.1.0-Android.apk`，支持 Android 9 及以上版本。首次构建会生成本地测试签名。要让后续版本可以覆盖安装，请单独备份 `.build/android-v11/keys/` 中的密钥和密码，切勿提交或随包发布。
+第二条命令编译、签名并检查 APK，输出 `.build/android-v11/dist/Mochi-v1.1.1-Android.apk`，支持 Android 9 及以上版本。首次构建会生成本地测试签名。要让后续版本可以覆盖安装，请单独备份 `.build/android-v11/keys/` 中的密钥和密码，切勿提交或随包发布。
 
 ## 4. 构建 macOS 和 iOS 模拟器助手
 
@@ -91,14 +91,14 @@ bash apple/build.sh
 
 | 方案 | 产物 | 运行范围 |
 | --- | --- | --- |
-| `Mochi-macOS` | `Mochi-v1.1.0-macOS.zip` | macOS 13 及以上，含 arm64 和 x86_64。采用临时签名，未经 Apple 公证 |
-| `Mochi-iOS` | `Mochi-v1.1.0-iOS-Simulator.zip` | Mac 上的 iOS 16 及以上模拟器。无法安装到 iPhone 或 iPad |
+| `Mochi-macOS` | `Mochi-v1.1.1-macOS.zip` | macOS 13 及以上，含 arm64 和 x86_64。采用临时签名，未经 Apple 公证 |
+| `Mochi-iOS` | `Mochi-v1.1.1-iOS-Simulator.zip` | Mac 上的 iOS 16 及以上模拟器。无法安装到 iPhone 或 iPad |
 
 在 iPhone 或 iPad 上验证蓝牙时，请按 [Apple 真机运行说明](apple/README.md#从源码构建)用自己的开发团队签名并运行。请勿把个人签名材料提交到仓库。
 
 也可在 GitHub Actions 运行 [Apple 工作流](.github/workflows/apple.yml)。构建成功后，下载对应提交的 `Mochi-Apple` 构建产物，提取其中的两份 ZIP 到上述目录，保留 ZIP 原样。[Companion protocols 工作流](.github/workflows/protocols.yml)在 Linux 上分别测试 Swift 和 Java 的通信协议，不生成应用安装包。
 
-如果其他平台已发布，可用 GitHub CLI 从版本标签补发 Apple 包。维护者执行 `gh workflow run apple.yml --ref v1.1.0 -f attach_to_release=true` 后，工作流会核对版本、目标提交与正式发布状态，上传两份 ZIP 和独立的 `SHA256SUMS-Apple.txt`，再回读校验。已有同名附件不会被覆盖。普通推送、拉取请求和默认的手动构建都不会上传到发布页。
+如果其他平台已发布，可用 GitHub CLI 从版本标签补发 Apple 包。维护者执行 `gh workflow run apple.yml --ref v1.1.1 -f attach_to_release=true` 后，工作流会核对版本、目标提交与正式发布状态，上传两份 ZIP 和独立的 `SHA256SUMS-Apple.txt`，再回读校验。已有同名附件不会被覆盖。普通推送、拉取请求和默认的手动构建都不会上传到发布页。
 
 ## 5. 验证与设备更新
 
@@ -107,6 +107,19 @@ bash apple/build.sh
 3. 在四端分别验证蓝牙。小屏通电即广播 `Mochi`。打开助手时应保持蓝牙未连接，点「搜索」才开始扫描。在结果中选择目标设备并连接。首次无线配对时，按提示输入小屏上的六位数字，保留开头的零。通过 USB 绑定过的 Windows 助手可免输配对码。
 4. 分别测试主动断开、意外掉线和重启助手。小屏空闲时应恢复广播，助手应等待用户重新搜索并选择设备。换设备前先在原助手断开蓝牙。Windows 可用 USB 持续同步天气和音乐频谱，同时让手机或 Mac 通过蓝牙控制小屏。
 5. 在 Android、iOS 和 macOS 上另测 Wi-Fi。先加入 `Mochi-XXXX` 热点，再点「连接热点」。检查五个页面、亮度、校时、图片传输和番茄钟。开机选项应只有时钟、Mochi 和图片。切换到其他页面时，正在运行的番茄钟应继续倒计时。
+6. 在各端检查[修改热点密码](使用说明.md#修改热点密码)。通过 USB 或已认证的蓝牙保存并确认，重启后再提交相同密码。检查小屏保留密码且不会重复写入。旧固件应提示升级。测试时请勿使用个人密码。
+
+### 热点协议测试
+
+协议 4 的状态增加布尔字段 `apKey`，值为 `true` 表示支持修改，字段缺失时禁用改密。USB 与已认证的蓝牙会话可发送 `APKEY <hex>`，参数为 8–63 个可见 ASCII 字符（0x21–0x7E）对应的小写十六进制。编码只用于分帧。固件不提供 HTTP 改密接口，状态和回执不含密码。回执 `APKEY OK` 表示已更新，`APKEY SAME` 表示密码未变，`APKEY ERROR` 表示未接受。超时后先让小屏显示当前信息并核对，禁止跨连接重试。
+
+以下测试使用模拟存储和热点，可离线检查初始值、旧版升级、输入边界、断电保存与写入失败回滚。
+
+```powershell
+New-Item -Path .build -ItemType Directory -Force | Out-Null
+g++ -std=c++11 -Wall -Wextra -Werror tools/test_hotspot.cpp -o .build/test_hotspot.exe
+& .\.build\test_hotspot.exe
+```
 
 后续改动只涉及助手时，无需重刷小屏。若改动 `mochi_plus/controller.h` 中的手机页面，需要重新编译并更新固件。若改动通信协议，请同步维护固件、各端助手和模拟器的握手、状态字段及测试。更多本地预览命令见[桌面助手开发说明](desktop/README.md#开发与测试)。
 
@@ -124,6 +137,6 @@ Windows 与固件是必需输入。若已在其他目录完成构建，可用 `-
 python -B -X utf8 tools/package_release.py
 ```
 
-脚本会核对固件校验值和合并镜像中的应用区，为 Windows 和固件分别生成带使用提示、许可和内部校验文件的 ZIP。Android APK 和 Apple ZIP 通过内容与版本检查后原样复制。输出目录为 `.build/releases/v1.1.0/`。若缩减打包平台，请先将上次多出的产物移到其他目录，否则脚本会停止并提示检查目录。
+脚本会核对固件校验值和合并镜像中的应用区，为 Windows 和固件分别生成带使用提示、许可和内部校验文件的 ZIP。Android APK 和 Apple ZIP 通过内容与版本检查后原样复制。输出目录为 `.build/releases/v1.1.1/`。若缩减打包平台，请先将上次多出的产物移到其他目录，否则脚本会停止并提示检查目录。
 
 发布前按输出目录的 `SHA256SUMS.txt` 逐项核对下载包。完整发行应有四份 ZIP、一份 APK 和这份校验文件。检查包内清单、许可和构建路径，确保不含个人设置、设备标识、用户照片、签名私钥或本机备份。将通过测试的源码提交到 `main`，用对应的 `v<版本号>` 标签创建 Release，附上本次校验清单及其中列出的文件。

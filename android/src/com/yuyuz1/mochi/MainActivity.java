@@ -18,7 +18,10 @@ import android.os.*;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextUtils;
+import android.text.method.PasswordTransformationMethod;
 import android.view.*;
+import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 
 import java.io.IOException;
@@ -56,6 +59,10 @@ public final class MainActivity extends Activity {
     private SeekBar slider;
     private ProgressBar progress;
     private Button search, cancel, start, configure, sendImage, erase;
+    private AlertDialog passwordDialog;
+    private TextView passwordStatus;
+    private Button changePassword;
+    private boolean changingPassword;
     private final Button[] pages = new Button[5], homes = new Button[3], moods = new Button[6];
     private final Runnable refresh = () -> run(null);
     private final Runnable endScan = () -> {
@@ -113,6 +120,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() {
         foreground = false;
+        if (passwordDialog != null) passwordDialog.dismiss();
         if (scan != null) endScan.run();
         if (!picking) ui.removeCallbacks(refresh);
         super.onStop();
@@ -229,13 +237,9 @@ public final class MainActivity extends Activity {
         TextView wordmark = cell(row, label("Mochi", 27, ink, true));
         wordmark.setPadding(dp(6), 0, 0, 0);
         if (online) {
-            Button leave = button("断开", () -> {
-                if (progress != null && progress.getVisibility() == View.VISIBLE)
-                    confirm("中断图片传输并断开连接？", "断开", this::leave);
-                else leave();
-            });
+            Button leave = button("断开", this::requestLeave);
             row.addView(leave, dp(74), WRAP_CONTENT);
-        } else row.addView(label("v1.1.0", 13, muted, false));
+        } else row.addView(label("v1.1.1", 13, muted, false));
     }
 
     private void welcome(String message) {
@@ -257,7 +261,7 @@ public final class MainActivity extends Activity {
         LinearLayout row = add(wifi, stack(true), 12);
         cell(row, button("Wi-Fi 设置", () -> startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS))));
         cell(row, button("连接热点", this::wifi));
-        note(wifi, "仅访问小屏地址 192.168.4.1");
+        note(wifi, "仅访问小屏地址 192.168.4.1。要修改热点密码，请先通过上方蓝牙连接小屏。");
     }
 
     private void scanDevices() {
@@ -336,6 +340,13 @@ public final class MainActivity extends Activity {
         search.setText("搜索附近的小屏");
     }
 
+    private void requestLeave() {
+        if (progress != null && progress.getVisibility() == View.VISIBLE)
+            confirm("中断图片传输并断开连接？", "断开", this::leave);
+        else if (changingPassword) toast("正在保存密码，请等待小屏确认。");
+        else leave();
+    }
+
     private void leave() {
         disconnect();
         welcome("已断开。点按搜索可再次连接。");
@@ -343,6 +354,10 @@ public final class MainActivity extends Activity {
 
     private void disconnect() {
         generation++;
+        if (passwordDialog != null) passwordDialog.dismiss();
+        changePassword = null;
+        passwordStatus = null;
+        changingPassword = false;
         canceled = true;
         ui.removeCallbacks(refresh);
         stopScan();
@@ -359,6 +374,7 @@ public final class MainActivity extends Activity {
 
     private void fail(int token, String message) {
         if (token != generation) return;
+        if (changingPassword) message = "未收到改密确认。请先检查小屏上的热点信息，再手动连接。";
         disconnect();
         welcome("点按搜索，仅列出附近的 Mochi 小屏。");
         status.setTextColor(red);
@@ -427,12 +443,13 @@ public final class MainActivity extends Activity {
         ui.post(() -> {
             if (generation != token) return;
             panel = link;
-            dashboard();
+            dashboard(state);
             update(state);
             schedule();
         });
     }
-private void dashboard() {
+
+    private void dashboard(Panel.State state) {
         header(true);
         status = note(content, (ble == null ? "Wi-Fi 热点" : "蓝牙") + "  ·  已连接");
         status.setTextColor(green);
@@ -474,6 +491,104 @@ private void dashboard() {
             homes[i] = cell(homeRow, button(PAGES[i], () -> run(p -> p.home(page))));
         }
         note(settings, "只影响下次开机，不会切换当前画面。");
+
+        LinearLayout wifi = section();
+        title(wifi, "Wi-Fi 热点");
+        if (ble == null) {
+            note(wifi, "修改热点密码需要加密蓝牙连接。请断开后搜索 Mochi，选择小屏，再回到这里。");
+            add(wifi, button("断开并返回连接页", this::requestLeave), 12);
+            return;
+        }
+        passwordStatus = note(wifi, state.apKey ? "密码通过加密蓝牙发送，仅保存在小屏上。"
+                : "请将小屏固件更新至 v1.1.1 或更高版本，再通过蓝牙修改热点密码。");
+        LinearLayout actions = add(wifi, stack(true), 12);
+        cell(actions, button("在小屏上查看", () -> run(Panel::showHotspot)));
+        if (state.apKey) changePassword = cell(actions, button("修改热点密码", this::editPassword));
+    }
+
+    private EditText passwordField(LinearLayout form, String hint, int action) {
+        EditText field = add(form, new EditText(this), 8);
+        field.setHint(hint);
+        field.setSingleLine(true);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setImeOptions(action | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        field.setSaveEnabled(false);
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        return field;
+    }
+
+    private void editPassword() {
+        if (writing || ble == null || !current.apKey || passwordDialog != null) return;
+        int token = generation;
+        ScrollView box = new ScrollView(this);
+        LinearLayout form = stack(false);
+        form.setPadding(dp(24), dp(8), dp(24), dp(2));
+        box.addView(form);
+        note(form, "使用 8–63 位英文字母、数字或半角符号，不含空格。修改后，已连接热点的设备需用新密码重新连接。");
+        EditText first = passwordField(form, "新密码", EditorInfo.IME_ACTION_NEXT);
+        EditText second = passwordField(form, "确认新密码", EditorInfo.IME_ACTION_DONE);
+        LinearLayout actions = add(form, stack(true), 8);
+        CheckBox reveal = cell(actions, new CheckBox(this));
+        reveal.setText("显示密码");
+        cell(actions, button("清空", () -> {
+            first.getText().clear();
+            second.getText().clear();
+            reveal.setChecked(false);
+            first.requestFocus();
+        }));
+        reveal.setOnCheckedChangeListener((view, show) -> {
+            for (EditText field : new EditText[]{first, second}) {
+                field.setTransformationMethod(show ? null : PasswordTransformationMethod.getInstance());
+                field.setSelection(field.length());
+            }
+        });
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("修改热点密码")
+                .setView(box).setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+        passwordDialog = dialog;
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.setOnDismissListener(v -> {
+            first.getText().clear();
+            second.getText().clear();
+            passwordDialog = null;
+        });
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn -> {
+            if (token != generation || writing) return;
+            if (!Panel.validPassword(first.getText())) {
+                first.requestFocus();
+                first.setError("请输入 8–63 位半角可见字符，不含空格");
+                return;
+            }
+            if (!TextUtils.equals(first.getText(), second.getText())) {
+                second.requestFocus();
+                second.setError("两次输入的密码不一致");
+                return;
+            }
+            String password = first.getText().toString();
+            dialog.dismiss();
+            changingPassword = true;
+            passwordStatus.setTextColor(muted);
+            passwordStatus.setText("正在保存密码…");
+            run(p -> {
+                try {
+                    boolean changed = p.setHotspotPassword(password);
+                    ui.post(() -> passwordResult(token, true, changed
+                            ? "密码已更新。请使用新密码重新加入热点。"
+                            : "密码与当前相同，无需重新连接。"));
+                } catch (Panel.Rejected e) {
+                    ui.post(() -> passwordResult(token, false, e.getMessage()));
+                }
+            });
+        }));
+        dialog.show();
+    }
+
+    private void passwordResult(int token, boolean success, String message) {
+        if (generation != token) return;
+        changingPassword = false;
+        passwordStatus.setTextColor(success ? green : red);
+        passwordStatus.setText(message);
     }
 
     private void page(int mode) {
@@ -552,6 +667,7 @@ private void dashboard() {
 
     private void update(Panel.State state) {
         current = state;
+        if (changePassword != null) enable(changePassword, state.apKey && !writing);
         if (state.mode != activePage) {
             activePage = state.mode;
             page(activePage);
@@ -741,7 +857,10 @@ private void dashboard() {
         int token = generation;
         Panel link = panel;
         if (command == null) polling = true;
-        else writing = true;
+        else {
+            writing = true;
+            if (changePassword != null) enable(changePassword, false);
+        }
         io.execute(() -> {
             if (generation != token) return;
             try {

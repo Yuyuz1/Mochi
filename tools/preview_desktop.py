@@ -369,7 +369,7 @@ def main():
     window.show()
     window.setFocus()
     state = dict(mode='clock', face=0, brightness=70, usb=True, ble=False, online=True,
-                 home='clock', weather=True, ap=True, bands=BAND_COUNT, photo=False, photoId='', storage=True,
+                 home='clock', weather=True, ap=True, apKey=True, bands=BAND_COUNT, photo=False, photoId='', storage=True,
                  focus=dict(phase='work', status='idle', left=1500, rounds=0, times=[25, 5, 15]))
     when = datetime(2026, 12, 30, 18, 26)
     hub.notices.put(('status', 'COM9   ·   USB 已连接'))

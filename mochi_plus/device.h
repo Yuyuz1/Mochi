@@ -1,6 +1,43 @@
 #pragma once
 #include "display.h"
 #include "radio.h"
+#include <esp_wifi.h>
+#include <nvs.h>
+
+Hotspot::ReadResult readHotspot(char *key,size_t capacity){
+  // Preferences::isKey also returns false on storage errors. Use the NVS
+  // status to distinguish an empty device from an unreadable password.
+  nvs_handle_t handle;
+  if(nvs_open("mochiplus",NVS_READONLY,&handle)!=ESP_OK)return Hotspot::Unreadable;
+  const esp_err_t result=nvs_get_str(handle,"apkey",key,&capacity);
+  nvs_close(handle);
+  if(result==ESP_ERR_NVS_NOT_FOUND)return Hotspot::Absent;
+  return result==ESP_OK ? Hotspot::Present : Hotspot::Unreadable;
+}
+
+// WiFi.persistent(false) keeps the driver configuration in RAM. Only our
+// preference survives reboot. Check the driver without returning any key.
+bool applyHotspot(const char *key){
+  wifi_config_t config={};
+  if(Hotspot::valid(key) && WiFi.softAP(ssid.c_str(),key) &&
+     esp_wifi_get_config(WIFI_IF_AP,&config)==ESP_OK &&
+     config.ap.authmode==WIFI_AUTH_WPA2_PSK &&
+     !strncmp((const char*)config.ap.ssid,ssid.c_str(),sizeof config.ap.ssid) &&
+     !strncmp((const char*)config.ap.password,key,sizeof config.ap.password))return true;
+  WiFi.enableAP(false);
+  return false;
+}
+
+const char *changeHotspot(const char *hex){
+  if(PhotoStore::writer)return "APKEY ERROR";
+  const char *result=Hotspot::change(hex,prefs,applyHotspot,passphrase,apOK);
+  if(!strcmp(result,"APKEY OK")){
+    // Existing clients must authenticate with the new password.
+    esp_wifi_deauth_sta(0);
+  }
+  if(showingPair())dirty=true;
+  return result;
+}
 
 const char *flag(bool b){return b?"true":"false";}
 String deviceState(){
@@ -13,7 +50,7 @@ String deviceState(){
     "\"online\":%s,\"usb\":%s,\"ble\":%s,\"bt\":%s,\"time\":%s,"
     "\"weather\":%s,\"city\":%s,\"temp10\":%d,\"code\":%d,"
     "\"music\":true,\"bands\":%d,\"audio\":%s,\"playing\":%s,\"frames\":%lu,"
-    "\"pair\":%s,\"ap\":%s,\"heap\":%u,\"up\":%lu,\"stations\":%d,"
+    "\"pair\":%s,\"ap\":%s,\"apKey\":true,\"heap\":%u,\"up\":%lu,\"stations\":%d,"
     "\"photo\":%s,\"photoId\":\"%s\",\"storage\":%s,"
     "\"focus\":{\"phase\":\"%s\",\"status\":\"%s\",\"left\":%lu,\"rounds\":%u,\"times\":[%u,%u,%u]}}",
     mode.c_str(),homePage.c_str(),brightness,mood,(unsigned long)faceFrames,
@@ -115,6 +152,7 @@ void command(const String &cmd,bool wireless){
   if(cmd=="HELLO")replyTo(wireless,"MOCHI 4");
   else if(!wireless && cmd=="BIND")Radio::bindUsb();
   else if(cmd=="INFO")sendState(wireless);
+  else if(cmd.startsWith("APKEY "))replyTo(wireless,changeHotspot(cmd.c_str()+6));
   else if(cmd.startsWith("FOCUS ")){
     if(!focusCommand(cmd.substring(6)))replyTo(wireless,"FOCUS ERROR");
   }
@@ -189,7 +227,8 @@ void deviceSetup(){
 #else
   ledcSetup(0,5000,8);ledcAttachPin(PIN_BL,0);
 #endif
-  prefs.begin("mochiplus",false);setLamp(prefs.getUChar("light",78));
+  const bool prefsOK=prefs.begin("mochiplus",false);
+  setLamp(prefs.getUChar("light",78));
   if(!frame.getBuffer()){
     panel.setTextColor(ST77XX_WHITE);panel.setCursor(20,120);panel.setTextSize(2);
     panel.print("Low memory");while(true)delay(1000);
@@ -206,13 +245,8 @@ void deviceSetup(){
   mood=prefs.getUChar("mood",0);if(mood>5)mood=0;
   WiFi.persistent(false);WiFi.mode(WIFI_AP);
   String mac=WiFi.softAPmacAddress();mac.replace(":","");ssid="Mochi-"+mac.substring(8);
-  passphrase=prefs.getString("apkey","");
-  if(passphrase.length()!=10){
-    const char alphabet[]="23456789abcdefghijkmnpqrstuvwxyz";passphrase="";
-    for(int i=0;i<10;i++)passphrase+=alphabet[esp_random()%(sizeof(alphabet)-1)];
-    prefs.putString("apkey",passphrase);
-  }
-  apOK=WiFi.softAP(ssid.c_str(),passphrase.c_str());
+  apOK=prefsOK && Hotspot::load(readHotspot,passphrase) && applyHotspot(passphrase);
+  if(!apOK)WiFi.enableAP(false);
   webSetup();Radio::start();mode=homePage;faceStart=millis();paint();
   Serial.println("MOCHI 4");
 }

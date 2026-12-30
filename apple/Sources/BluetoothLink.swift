@@ -153,6 +153,7 @@ final class BluetoothLink: NSObject, PanelTransport {
               expected == nil || reply != nil else { return }
         deadline?.cancel()
         pending = nil
+        packets.removeAll()
         if rejected {
             rejected = false
             continuation.resume(throwing: PanelError.rejected)
@@ -164,6 +165,17 @@ final class BluetoothLink: NSObject, PanelTransport {
     func state() async throws -> Panel {
         let response = try await exchange("INFO", expect: "STATE ")
         return try Panel.decode(Data(response.dropFirst(6).utf8))
+    }
+
+    func showHotspot() async throws -> Panel {
+        _ = try await exchange("PAIR")
+        return try await state()
+    }
+
+    func changePassword(_ password: String) async throws -> HotspotPassword.Result {
+        try await HotspotPassword.change(password) { line, prefix in
+            try await self.exchange(line, expect: prefix)
+        }
     }
 
     func perform(_ command: Command) async throws {

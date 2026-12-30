@@ -12,8 +12,10 @@ uint16_t band[240*6], palette[256];
 #include "focus_timer.h"
 #include "focus_face.h"
 #include "photo_store.h"
+#include "hotspot.h"
 
-String mode="clock", homePage="clock", ssid, passphrase;
+String mode="clock", homePage="clock", ssid;
+Hotspot::Key passphrase={};
 uint8_t brightness=78;
 bool timeValid=false, linked=false, radioLink=false, forecast=false, dirty=true, apOK=false, pairing=false;
 int offsetM=0, temp10=0, weatherCode=0;
@@ -129,9 +131,18 @@ void drawPair(){
   printAt(18,16,"Mochi Wi-Fi",2,WHITE);
   frame.drawFastHLine(18,44,204,MUTED);
   if(!apOK){printAt(18,90,"Wi-Fi error",2,WHITE);printAt(18,126,"Restart device",2,MUTED);return;}
-  printAt(18,59,"01  JOIN NETWORK",1,MUTED);printAt(18,76,ssid,2,MINT);
-  printAt(18,115,"02  PASSWORD",1,MUTED);printAt(18,132,passphrase,2,WHITE);
-  printAt(18,171,"03  OPEN IN BROWSER",1,MUTED);printAt(18,189,"192.168.4.1",3,MINT);
+  const size_t count=strlen(passphrase);
+  const bool compact=count>32;
+  printAt(18,compact?51:59,"01  JOIN NETWORK",1,MUTED);
+  printAt(18,compact?64:76,ssid,2,MINT);
+  printAt(18,compact?87:105,"02  PASSWORD",1,MUTED);
+  frame.setTextSize(2);frame.setTextColor(WHITE);
+  for(size_t i=0;i<count;++i){
+    if(i%16==0)frame.setCursor(18,(compact?100:121)+19*(i/16));
+    frame.write((uint8_t)passphrase[i]);
+  }
+  printAt(18,compact?183:171,"03  OPEN IN BROWSER",1,MUTED);
+  printAt(18,compact?199:189,"192.168.4.1",3,MINT);
 }
 void drawBlePrompt(){
   enum {BG, WHITE, MUTED, MINT, CARD};

@@ -41,7 +41,7 @@ final class Panel {
 
     static final class State {
         final int mode, home, brightness, face, phase, left, rounds, temperature, weatherCode;
-        final boolean time, weather, online, playing, audio, photo, storage, pair;
+        final boolean time, weather, online, playing, audio, photo, storage, pair, apKey;
         final String status, photoId;
         final int[] times = new int[3];
 
@@ -54,6 +54,7 @@ final class Panel {
             face = between(json.getInt("face"), 0, 5);
             time = json.getBoolean("time");
             pair = json.getBoolean("pair");
+            apKey = Boolean.TRUE.equals(json.opt("apKey"));
             weather = json.getBoolean("weather");
             temperature = json.getInt("temp10");
             weatherCode = json.getInt("code");
@@ -93,6 +94,7 @@ final class Panel {
 
     private final Connection link;
     private final Radio radio;
+    private boolean canSetPassword;
     Panel(Connection link) { this.link = link; this.radio = null; }
     Panel(Radio radio) { this.link = null; this.radio = radio; }
 
@@ -134,7 +136,38 @@ final class Panel {
         if (radio == null) return new State(request("state", null));
         String reply = radio.exchange("INFO", "STATE ");
         if (reply == null || !reply.startsWith("STATE ")) throw new IOException("Invalid state reply");
-        return new State(new JSONObject(reply.substring(6)));
+        State state = new State(new JSONObject(reply.substring(6)));
+        canSetPassword = state.apKey;
+        return state;
+    }
+
+    static boolean validPassword(CharSequence value) {
+        if (value.length() < 8 || value.length() > 63) return false;
+        for (int i = 0; i < value.length(); i++)
+            if (value.charAt(i) < '!' || value.charAt(i) > '~') return false;
+        return true;
+    }
+
+    void showHotspot() throws IOException {
+        if (radio == null) throw new Rejected("请通过蓝牙连接小屏。");
+        radio.exchange("PAIR", null);
+    }
+
+    // Only a paired BLE session may change credentials. Never fall back to HTTP or retry.
+    boolean setHotspotPassword(String value) throws IOException {
+        if (radio == null) throw new Rejected("请通过蓝牙连接小屏后修改热点密码。");
+        if (!canSetPassword) throw new Rejected("修改密码需要 v1.1.1 或更新的固件。");
+        if (!validPassword(value)) throw new IllegalArgumentException("Invalid hotspot password");
+        StringBuilder command = new StringBuilder("APKEY ");
+        for (int i = 0; i < value.length(); i++) {
+            int c = value.charAt(i);
+            command.append(Character.forDigit(c >> 4, 16)).append(Character.forDigit(c & 15, 16));
+        }
+        String reply = radio.exchange(command.toString(), "APKEY ");
+        if ("APKEY OK".equals(reply)) return true;
+        if ("APKEY SAME".equals(reply)) return false;
+        if ("APKEY ERROR".equals(reply)) throw new Rejected("小屏未能保存密码，请检查热点状态后重试。");
+        throw new IOException("No hotspot password acknowledgement");
     }
 
     private void write(String endpoint, String command) throws IOException, JSONException {
