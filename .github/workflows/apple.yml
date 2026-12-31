@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       attach_to_release:
-        description: 'Attach verified ZIPs to the selected, already published version tag'
+        description: 'Attach the verified IPA and ZIPs to the selected, already published version tag'
         type: boolean
         default: false
   push:
@@ -15,6 +15,7 @@ on:
       - 'mochi_plus/controller.h'
       - 'tools/preview.py'
       - 'tools/package_release.py'
+      - 'tools/test_apple_package.py'
       - '.github/workflows/apple.yml'
   pull_request:
     paths:
@@ -23,6 +24,7 @@ on:
       - 'mochi_plus/controller.h'
       - 'tools/preview.py'
       - 'tools/package_release.py'
+      - 'tools/test_apple_package.py'
       - '.github/workflows/apple.yml'
 
 permissions:
@@ -30,38 +32,44 @@ permissions:
 
 jobs:
   apple:
-    name: macOS and iOS Simulator
+    name: macOS, iPhone and iPad IPA, iOS Simulator
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test the protocol and build both apps
+      - name: Test Apple package validation
+        run: python3 -m unittest discover -s tools -p test_apple_package.py
+      - name: Test the protocol and build all three Apple targets
         run: bash apple/build.sh
       - name: Verify archives, bundle versions, platforms, permissions and licenses
         run: |
           python3 - <<'PY'
           import os
           from pathlib import Path
-          from tools.package_release import TAG, read_client
+          from tools.package_release import APPLE_FORMATS, TAG, read_client
           if os.environ['GITHUB_REF_TYPE'] == 'tag' and TAG != os.environ['GITHUB_REF_NAME']:
               raise SystemExit('VERSION does not match the requested release')
-          for platform in ('macOS', 'iOS-Simulator'):
-              read_client(Path('.build/apple-v11/dist') / f'Mochi-{TAG}-{platform}.zip', platform)
+          for platform, ext in APPLE_FORMATS.items():
+              package = Path('.build/apple-v11/dist') / f'Mochi-{TAG}-{platform}.{ext}'
+              read_client(package, platform)
+              print(f'Validated {package.name}')
           PY
-      - name: Upload the zipped bundles
+      - name: Upload the unsigned IPA and both ZIPs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Mochi-Apple
-          path: .build/apple-v11/dist/Mochi-v*.zip
+          path: |
+            .build/apple-v11/dist/Mochi-v*.zip
+            .build/apple-v11/dist/Mochi-v*-iOS-Unsigned.ipa
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
 
   attach:
-    name: Attach the two verified Apple builds to a published tag
+    name: Attach the three verified Apple builds to a published tag
     needs: apple
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.attach_to_release &&
@@ -88,10 +96,11 @@ jobs:
           test "$(gh api "repos/$GH_REPO/commits/$tag" --jq '.sha')" = "$GITHUB_SHA"
           test "$(gh release view "$tag" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
           mac="Mochi-$tag-macOS.zip"
-          ios="Mochi-$tag-iOS-Simulator.zip"
+          device="Mochi-$tag-iOS-Unsigned.ipa"
+          simulator="Mochi-$tag-iOS-Simulator.zip"
           sums=SHA256SUMS-Apple.txt
-          sha256sum "$mac" "$ios" > "$sums"
-          gh release upload "$tag" "$mac" "$ios" "$sums"
-          gh release download "$tag" -p "$mac" -p "$ios" -p "$sums" -D verify
+          sha256sum "$mac" "$device" "$simulator" > "$sums"
+          gh release upload "$tag" "$mac" "$device" "$simulator" "$sums"
+          gh release download "$tag" -p "$mac" -p "$device" -p "$simulator" -p "$sums" -D verify
           cmp "$sums" "verify/$sums"
           (cd verify && sha256sum -c "$sums")

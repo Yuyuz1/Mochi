@@ -1,6 +1,6 @@
 # Mochi 构建与更新
 
-v1.1.2 的固件和四个平台的助手可以独立构建。以下命令均在仓库根目录运行，Apple 构建使用 Mac 终端，其余示例使用 Windows PowerShell。构建脚本不会打开串口或自动烧录。只想安装成品时，请查看[下载与升级说明](README.md)。
+v1.2.0 的固件和四个平台的助手可以独立构建。固件沿用 v1.1.2 的代码和二进制镜像，已有 v1.1.2 的设备无需重新烧录。以下命令均在仓库根目录运行，Apple 构建使用 Mac 终端，其余示例使用 Windows PowerShell。构建脚本不会打开串口或自动烧录。只想安装成品时，请查看[下载与升级说明](README.md)。
 
 ## 1. 从源码构建固件
 
@@ -77,9 +77,9 @@ python -B -X utf8 android/build.py
 
 第一条命令只需 Python 和 JDK。它用模拟蓝牙和本机 HTTP 服务验证控制指令、分片、传图、取消和手机律动，并用内存中的合成信号检查分频、静音和立体声。首次运行会下载并核对 `org.json:json:20240303`，已有该文件时可加 `--json-jar .build/android-v11/json.jar` 离线测试。独立工具链的构建方法见 [Android 构建说明](android/README.md#从源码构建)。
 
-第二条命令编译、签名并检查 APK，输出 `.build/android-v11/dist/Mochi-v1.1.2-Android.apk`，支持 Android 9 及以上版本。首次构建会生成本地测试签名。要让后续版本可以覆盖安装，请单独备份 `.build/android-v11/keys/` 中的密钥和密码，切勿提交或随包发布。
+第二条命令编译、签名并检查 APK，输出 `.build/android-v11/dist/Mochi-v1.2.0-Android.apk`，支持 Android 9 及以上版本。首次构建会生成本地测试签名。要让后续版本可以覆盖安装，请单独备份 `.build/android-v11/keys/` 中的密钥和密码，切勿提交或随包发布。
 
-## 4. 构建 macOS 和 iOS 模拟器助手
+## 4. 构建 macOS 应用、真机 IPA 和 iOS 模拟器包
 
 在 Mac 上安装 Xcode 16 或以上版本、macOS 与 iOS 平台组件以及 Python 3。在完整仓库中运行以下命令。
 
@@ -87,18 +87,21 @@ python -B -X utf8 android/build.py
 bash apple/build.sh
 ```
 
-脚本先运行 Swift 协议、频谱分析和本机 HTTP 测试，再构建 [Xcode 工程](apple/Mochi.xcodeproj)中的两个方案，检查版本、Mac 架构与临时签名，并将压缩包写入 `.build/apple-v11/dist/`。
+脚本先运行 Swift 协议、频谱分析和本机 HTTP 测试，再构建 [Xcode 工程](apple/Mochi.xcodeproj)中的两个方案，检查版本、Mac 架构与临时签名、真机目标平台和签名状态，并将三个安装包写入 `.build/apple-v11/dist/`。
 
 | 方案 | 产物 | 运行范围 |
 | --- | --- | --- |
-| `Mochi-macOS` | `Mochi-v1.1.2-macOS.zip` | macOS 13 及以上，含 arm64 和 x86_64。采用临时签名，未经 Apple 公证 |
-| `Mochi-iOS` | `Mochi-v1.1.2-iOS-Simulator.zip` | Mac 上的 iOS 16 及以上模拟器。无法安装到 iPhone 或 iPad |
+| `Mochi-macOS` | `Mochi-v1.2.0-macOS.zip` | macOS 13 及以上，含 arm64 和 x86_64。采用临时签名，未经 Apple 公证 |
+| `Mochi-iOS` | `Mochi-v1.2.0-iOS-Unsigned.ipa` | iOS / iPadOS 16 及以上的 arm64 真机。使用者需自行签名安装 |
+| `Mochi-iOS` | `Mochi-v1.2.0-iOS-Simulator.zip` | Mac 上的 iOS 16 及以上模拟器。无法安装到 iPhone 或 iPad |
 
-在 iPhone 或 iPad 上验证蓝牙时，请按 [Apple 真机运行说明](apple/README.md#从源码构建)用自己的开发团队签名并运行。请勿把个人签名材料提交到仓库。
+真机构建使用 `generic/platform=iOS` 和 `iphoneos` SDK，关闭开发者签名后保留可执行权限，将 `Payload/Mochi.app/` 放在 IPA 根目录。公开构建不使用 Apple 账号或开发者证书。真机安装时请先[进行个人签名](apple/README.md#真机-ipa-安装)，也可以[用 Xcode 构建并运行](apple/README.md#从源码构建)。
 
-也可在 GitHub Actions 运行 [Apple 工作流](.github/workflows/apple.yml)。构建成功后，下载对应提交的 `Mochi-Apple` 构建产物，提取其中的两份 ZIP 到上述目录，保留 ZIP 原样。[Companion protocols 工作流](.github/workflows/protocols.yml)在 Linux 上分别测试 Swift 和 Java 的通信协议，不生成应用安装包。
+在仓库根目录执行 `python3 -m unittest discover -s tools -p test_apple_package.py` 可离线测试包校验逻辑。发行检查会读取真机可执行文件中的 `LC_BUILD_VERSION`，确认平台为 iOS、最低版本为 16.0。只检查 arm64 无法区分真机和模拟器。还会检查权限描述、资源与许可，并拒绝混入个人描述文件的包。
 
-如果其他平台已发布，可用 GitHub CLI 从版本标签补发 Apple 包。维护者执行 `gh workflow run apple.yml --ref v1.1.2 -f attach_to_release=true` 后，工作流会核对版本、目标提交与正式发布状态，上传两份 ZIP 和独立的 `SHA256SUMS-Apple.txt`，再回读校验。已有同名附件不会被覆盖。普通推送、拉取请求和默认的手动构建都不会上传到发布页。
+也可在 GitHub Actions 运行 [Apple 工作流](.github/workflows/apple.yml)。构建成功后，下载对应提交的 `Mochi-Apple` 构建产物，提取其中的两份 ZIP 和一份 IPA 到上述目录，保留三份文件原样。[Companion protocols 工作流](.github/workflows/protocols.yml)在 Linux 上分别测试 Swift 和 Java 的通信协议，不生成应用安装包。
+
+如果其他平台已发布，可用 GitHub CLI 从版本标签补发 Apple 包。维护者执行 `gh workflow run apple.yml --ref v1.2.0 -f attach_to_release=true` 后，工作流会核对版本、目标提交与正式发布状态，上传两份 ZIP、一份 IPA 和独立的 `SHA256SUMS-Apple.txt`，再回读校验。已有同名附件不会被覆盖。普通推送、拉取请求和默认的手动构建都不会上传到发布页。
 
 ## 5. 验证与设备更新
 
@@ -155,12 +158,12 @@ g++ -std=c++11 -Wall -Wextra -Werror tools/test_hotspot.cpp -o .build/test_hotsp
 python -B -X utf8 tools/package_release.py --android .build/android-v11/dist --apple .build/apple-v11/dist
 ```
 
-Windows 与固件是必需输入。若已在其他目录完成构建，可用 `--exe` 指定桌面程序，`--firmware` 指定包含两份固件及其校验文件的目录。`--android` 和 `--apple` 可独立省略，后者需要同时提供两份 Apple ZIP。例如，仅打包 Windows 和固件时运行以下命令。
+Windows 与固件是必需输入。若已在其他目录完成构建，可用 `--exe` 指定桌面程序，`--firmware` 指定包含两份固件及其校验文件的目录。`--android` 和 `--apple` 可独立省略，后者需要同时提供两份 Apple ZIP 和一份真机 IPA。例如，仅打包 Windows 和固件时运行以下命令。
 
 ```powershell
 python -B -X utf8 tools/package_release.py
 ```
 
-脚本会核对固件校验值和合并镜像中的应用区，为 Windows 和固件分别生成带使用提示、许可和内部校验文件的 ZIP。Android APK 和 Apple ZIP 通过内容与版本检查后原样复制。输出目录为 `.build/releases/v1.1.2/`。若缩减打包平台，请先将上次多出的产物移到其他目录，否则脚本会停止并提示检查目录。
+脚本会核对固件校验值和合并镜像中的应用区，为 Windows 和固件分别生成带使用提示、许可和内部校验文件的 ZIP。Android APK、Apple ZIP 和 IPA 通过内容与版本检查后原样复制。输出目录为 `.build/releases/v1.2.0/`。若缩减打包平台，请先将上次多出的产物移到其他目录，否则脚本会停止并提示检查目录。
 
-发布前按输出目录的 `SHA256SUMS.txt` 逐项核对下载包。完整发行应有四份 ZIP、一份 APK 和这份校验文件。检查包内清单、许可和构建路径，确保不含个人设置、设备标识、用户照片、签名私钥或本机备份。将通过测试的源码提交到 `main`，用对应的 `v<版本号>` 标签创建 Release，附上本次校验清单及其中列出的文件。
+发布前按输出目录的 `SHA256SUMS.txt` 逐项核对下载包。完整发行应有四份 ZIP、一份 APK、一份 IPA 和这份校验文件。检查包内清单、许可和构建路径，确保不含个人设置、设备标识、用户照片、签名私钥或本机备份。将通过测试的源码提交到 `main`，用对应的 `v<版本号>` 标签创建 Release，附上本次校验清单及其中列出的文件。

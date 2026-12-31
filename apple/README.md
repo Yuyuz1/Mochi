@@ -1,14 +1,29 @@
 # Mochi · iOS、iPadOS 和 macOS 助手
 
-Mochi 1.1.2 支持用 iPhone、iPad 或 Mac 直接驱动小屏的音乐律动。iPhone 和 iPad 使用底部导航，Mac 使用侧栏。两端共用 SwiftUI 视图、蓝牙与 Wi‑Fi 协议，最低系统版本为 iOS / iPadOS 16 和 macOS 13。
+Mochi v1.2.0 提供 iPhone 和 iPad 真机 IPA、Mac 应用和 iOS 模拟器包。最低系统版本为 iOS / iPadOS 16 和 macOS 13。小屏已装 v1.1.2 固件就能使用全部现有功能，无需重刷。
 
 ## 如何运行
 
 | 设备 | 使用方法 |
 | --- | --- |
-| Mac | 解压 `Mochi-v1.1.2-macOS.zip` 后打开 `Mochi.app`。通用构建包含 Apple 芯片和 Intel 版本。应用仅做本地临时签名，未经 Apple 公证。如果系统阻止打开，建议用下文的 Xcode 工程在本机编译。 |
-| iPhone / iPad | 用 Mac 上的 Xcode 打开本目录的 `Mochi.xcodeproj`，选中 `Mochi-iOS`，按下文步骤签名并在真机运行。也可先用小屏自带的网页控制。 |
-| iOS 模拟器 | `Mochi-v1.1.2-iOS-Simulator.zip` 仅供 Mac 上的模拟器使用，无法安装到 iPhone。解压后把 `Mochi.app` 拖到已启动的模拟器窗口。蓝牙配对和手机音频路由需用真机验证。 |
+| iPhone / iPad | [下载真机 IPA](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/Mochi-v1.2.0-iOS-Unsigned.ipa)，按下方步骤用自己的账号签名安装。也可以在 Mac 上[用 Xcode 从源码运行](#从源码构建)。 |
+| Mac | [下载 macOS ZIP](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/Mochi-v1.2.0-macOS.zip)，解压后将 `Mochi.app` 拖到「应用程序」并打开。支持 Apple 芯片和 Intel。应用采用临时签名，未经 Apple 公证。如果系统阻止打开，可用下文的 Xcode 工程在本机编译。 |
+| iOS 模拟器 | [下载模拟器 ZIP](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/Mochi-v1.2.0-iOS-Simulator.zip)，解压后把 `Mochi.app` 拖到 Mac 上已启动的 iOS 模拟器。此包无法在真机上安装。 |
+
+### 真机 IPA 安装
+
+**请选 `Mochi-v1.2.0-iOS-Unsigned.ipa`。** 这是面向 iPhone 和 iPad 编译的 arm64 应用，未附开发者证书和设备描述文件。单击下载只会保存文件。安装前需要用自己的 Apple 账号签名，无需把密码、验证码、设备标识或签名文件发给项目维护者。
+
+在 Windows 上可以使用第三方工具 AltStore Classic。已有其他可信的个人签名工具时，直接导入原始 IPA 即可。需要通过 Mac 使用 Apple 官方开发工具时，请跳到[从源码构建](#从源码构建)。
+
+1. 在电脑上按 [AltStore Classic 的 Windows 安装指南](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows)准备 AltServer。用数据线连接并信任自己的设备，按指南安装 AltStore Classic。根据系统提示，在「设置 → 隐私与安全性 → 开发者模式」中开启开发者模式并确认重启。
+2. 在 iPhone 或 iPad 上下载上方 IPA，存到「文件」，保留 `.ipa` 扩展名，无需解压。下载后可对照[发布页校验文件](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/SHA256SUMS.txt)核对原包。
+3. 保持 AltServer 运行并让设备与电脑连接。打开 AltStore Classic 的「My Apps」，点左上角「+」，选中刚下载的 IPA，按工具提示完成个人签名和安装。
+4. 从主屏幕打开 Mochi，点「搜索蓝牙」，选择自己的小屏。第一次连接按系统提示输入小屏上的六位数字。
+
+使用免费 Apple 账号时，个人开发描述文件通常 **7 天**到期。到期前让设备连上运行 AltServer 的电脑，在「My Apps」中点「Refresh All」续签。重新签名可能会改变包标识和文件校验值。详情见 [Apple 个人团队限制](https://developer.apple.com/support/compare-memberships/)和 [AltStore 应用管理指南](https://faq.altstore.io/altstore-classic/your-altstore)。
+
+不方便签名时，可先使用[小屏网页](#首次连接)切换表情、上传图片或控制番茄钟。手机音乐律动需要安装原生助手。
 
 ### 首次连接
 
@@ -65,6 +80,8 @@ Mochi 1.1.2 支持用 iPhone、iPad 或 Mac 直接驱动小屏的音乐律动。
 bash apple/build.sh
 ```
 
-脚本先用 Swift 验证频谱分析、静音、蓝牙命令和回执、热点密码校验、分片、RGB565 和 CRC32，再用 Python 3 启动仅监听本机的模拟小屏，验证 HTTP 律动启停、多端互斥、校时、表情、主页、亮度、番茄钟、图片取消、保存和清除。只有独立的 Apple 目录时会跳过需要仓库模拟器的 HTTP 测试。打包脚本会检查 macOS 通用架构与临时签名，并将两个 ZIP 放在 `.build/apple-v11/dist/`。麦克风授权、外放混音、耳机播放、音频中断、蓝牙配对和小屏显示仍需真机检查。
+脚本先用 Swift 验证频谱分析、静音、蓝牙命令和回执、热点密码校验、分片、RGB565 和 CRC32，再用 Python 3 启动仅监听本机的模拟小屏，验证 HTTP 律动启停、多端互斥、校时、表情、主页、亮度、番茄钟、图片取消、保存和清除。只有独立的 Apple 目录时会跳过需要仓库模拟器的 HTTP 测试。
+
+脚本分别构建 macOS 通用应用、iPhoneOS 真机应用和 iOS 模拟器应用，在 `.build/apple-v11/dist/` 生成两份 ZIP 和一份未签名 IPA。真机目标使用 `iphoneos` SDK，生成的 IPA 内含 `Payload/Mochi.app`。公开构建无需 Apple 账号。安装签名、蓝牙配对、麦克风授权、外放混音、耳机播放与音频中断仍需真机检查。
 
 本目录原创代码与素材使用 [MIT 许可](Resources/LICENSE.txt)。表情预览来自本仓库生成的 Mochi 动画。

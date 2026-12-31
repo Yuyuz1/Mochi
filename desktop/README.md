@@ -22,6 +22,8 @@
 
 点右上角「连接手机和 Mac」查看操作指南。打开指南不会切换小屏页面或打断番茄钟。
 
+在 Windows 上为 iPhone 或 iPad 准备安装包时，请选发布页中以 `iOS-Unsigned.ipa` 结尾的文件。真机安装前需要签名，步骤见 [Apple 助手安装指南](../apple/README.md)。`iOS-Simulator.zip` 仅供 Mac 上的模拟器使用。
+
 <img src="../previews/Mochi-desktop-connect.png" width="410" alt="连接指南示例，包含蓝牙、热点操作和当前接入热点的设备数量">
 
 - **蓝牙**　小屏一次只能连接一台蓝牙设备。如需同时保留 Windows 的天气与音乐同步，先让电脑通过 USB 连接。然后在手机或 Mac 的 Mochi 助手里搜索蓝牙，点选目标设备，按系统提示完成配对。

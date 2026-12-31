@@ -1,6 +1,6 @@
-# Mochi · Android v1.1.2
+# Mochi · Android v1.2.0
 
-Android 9 及以上的原生 Java 助手，包名 `com.yuyuz1.mochi`，版本号 `10102`，目标 API 35。安装包采用本地测试签名，可从 [v1.1.2 发布页](https://github.com/Yuyuz1/Mochi/releases/tag/v1.1.2) 下载 `Mochi-v1.1.2-Android.apk`。建议先核对发布页的 SHA-256，再用系统安装器打开 APK。
+Android 9 及以上的原生 Java 助手，包名 `com.yuyuz1.mochi`，版本号 `10200`，目标 API 35。安装包采用本地测试签名，可从 [v1.2.0 发布页](https://github.com/Yuyuz1/Mochi/releases/tag/v1.2.0) 下载 `Mochi-v1.2.0-Android.apk`。建议先核对发布页的 SHA-256，再用系统安装器打开 APK。
 
 ## 连接小屏
 
@@ -59,7 +59,7 @@ v1.1.1 及更新固件在没有已保存密码时使用公开默认值 `88888888
 python android/build.py
 ```
 
-也可用 `--sdk` 指定已有 SDK 目录。脚本使用 AAPT2、javac、D8、zipalign 和 apksigner，不依赖 Gradle。产物位于 `.build/android-v11/dist/Mochi-v1.1.2-Android.apk`。
+也可用 `--sdk` 指定已有 SDK 目录。脚本使用 AAPT2、javac、D8、zipalign 和 apksigner，不依赖 Gradle。产物位于 `.build/android-v11/dist/Mochi-v1.2.0-Android.apk`。
 
 本次 Windows 构建使用 JDK 17、AOSP API 35 公开的 `android.jar`、Google Maven 的 AAPT2 8.7.3-12006047、R8 8.7.18 和 apksig 8.7.3。将对应的 `android.jar`、`aapt2.exe`、`r8.jar`、`apksig.jar` 放入 `.build/android-v11/` 后可复现该构建方式。独立模式通过 [SignApk.java](SignApk.java) 调用 apksig，签名后校验 v2 和 v3，并检查 APK 中的 `resources.arsc` 未压缩且按 4 字节对齐。
 

@@ -1,5 +1,14 @@
 # 版本记录
 
+## [v1.2.0](https://github.com/Yuyuz1/Mochi/releases/tag/v1.2.0) · 2026-12-31
+
+**新增 [iPhone 和 iPad 真机 IPA](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/Mochi-v1.2.0-iOS-Unsigned.ipa)。** 支持 iOS / iPadOS 16 及以上。下载后请[用自己的 Apple 账号签名安装](apple/README.md#真机-ipa-安装)。Windows 用户可使用个人签名工具，Mac 用户也可用 Xcode 运行源码。
+
+- 真机 IPA、iOS 模拟器 ZIP 和 macOS 通用应用分开下载。真机版使用 iPhoneOS SDK 编译为 arm64，公开包不含个人证书或设备描述文件。
+- 苹果端构建增加平台与资源检查。即使模拟器也使用 arm64，打包检查仍会根据可执行文件的目标平台区分两者。
+- Windows、Android、macOS 和 iOS 助手版本统一为 v1.2.0。Android 延续上一版签名，支持覆盖安装。
+- 小屏固件与 v1.1.2 相同。已升级的小屏无需重刷，现有图片和设置可以继续使用。
+
 ## [v1.1.2](https://github.com/Yuyuz1/Mochi/releases/tag/v1.1.2) · 2026-12-31
 
 **手机可以独立驱动[音乐律动](使用说明.md#音乐律动)。** 小屏只需供电。用原生助手手动连接蓝牙或 Wi-Fi 热点，在律动页选音源并启动。

@@ -258,7 +258,7 @@ public final class MainActivity extends Activity {
         if (online) {
             Button leave = button("断开", this::requestLeave);
             row.addView(leave, dp(74), WRAP_CONTENT);
-        } else row.addView(label("v1.1.2", 13, muted, false));
+        } else row.addView(label("v1.2.0", 13, muted, false));
     }
 
     private void welcome(String message) {

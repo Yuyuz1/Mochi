@@ -6,7 +6,9 @@
 
 ![Mochi 的五个页面，从左到右依次为动态表情、时钟天气、自定义图片、番茄钟与音乐律动](previews/Mochi-gallery.png)
 
-**v1.1.2 支持手机独立驱动音乐律动。** 给小屏接上电源，用新版原生助手通过蓝牙或热点连接，进入「音乐律动」选择音源。小屏和助手都要升级到 v1.1.2。详见[音源选择和使用步骤](使用说明.md#音乐律动)。
+**v1.2.0 新增 [iPhone 和 iPad 真机 IPA](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/Mochi-v1.2.0-iOS-Unsigned.ipa)。** 下载后用自己的 Apple 账号签名安装，Windows 用户可按[真机安装指南](apple/README.md#真机-ipa-安装)操作。已装 v1.1.2 固件的小屏无需重刷。
+
+给小屏接上电源，通过蓝牙或 Wi-Fi 热点连接原生助手，即可用手机独立驱动[音乐律动](使用说明.md#音乐律动)。
 
 | 音源 | 适用场景 |
 | --- | --- |
@@ -15,19 +17,20 @@
 | iPhone、iPad、Mac「本地音频」 | 在 Mochi 里打开未加密的本地音频，边播放边分析。可用耳机，无需麦克风权限 |
 | Windows「默认输出」 | 继续通过 USB 或蓝牙同步电脑播放的声音 |
 
-## v1.1.2 下载
+## v1.2.0 下载
 
-[版本说明与 SHA-256 校验文件](https://github.com/Yuyuz1/Mochi/releases/tag/v1.1.2) · [升级已有设备](#升级已有设备)
+[版本说明与 SHA-256 校验文件](https://github.com/Yuyuz1/Mochi/releases/tag/v1.2.0) · [升级已有设备](#升级已有设备)
 
 | 平台 | 安装与连接 |
 | --- | --- |
-| [Windows x64](https://github.com/Yuyuz1/Mochi/releases/download/v1.1.2/Mochi-v1.1.2-Windows-x64.zip) | 解压后运行 `Mochi.exe`。默认用 USB，也可以[手动搜索蓝牙](desktop/README.md#连接小屏) |
-| [Android 9+](https://github.com/Yuyuz1/Mochi/releases/download/v1.1.2/Mochi-v1.1.2-Android.apk) | [测试签名 APK](android/README.md)，可通过系统安装器安装。支持蓝牙和小屏热点 |
-| [macOS 13+](apple/README.md) | [用 Xcode 构建](apple/README.md#从源码构建)，或在[发布页](https://github.com/Yuyuz1/Mochi/releases/tag/v1.1.2)查找 `macOS.zip`。通用构建支持 Apple 芯片和 Intel，采用临时签名，未经 Apple 公证 |
-| [iOS / iPadOS 16+](apple/README.md) | iPhone 和 iPad 真机需用 Xcode 签名运行，也可用小屏网页。文件名以 `iOS-Simulator.zip` 结尾的包只能在 Mac 的 iOS 模拟器中运行 |
-| [ESP32-C3 固件](https://github.com/Yuyuz1/Mochi/releases/download/v1.1.2/Mochi-v1.1.2-ESP32-C3-4MB.zip) | 首次烧录和已有设备升级各有一份镜像，请按下方说明选用 |
+| [Windows x64](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/Mochi-v1.2.0-Windows-x64.zip) | 解压后运行 `Mochi.exe`。默认用 USB，也可以[手动搜索蓝牙](desktop/README.md#连接小屏) |
+| [Android 9+](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/Mochi-v1.2.0-Android.apk) | [测试签名 APK](android/README.md)，可通过系统安装器安装。支持蓝牙和小屏热点 |
+| [iPhone 和 iPad 真机 IPA](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/Mochi-v1.2.0-iOS-Unsigned.ipa) | iOS / iPadOS 16 及以上。未签名，需先[签名安装](apple/README.md#真机-ipa-安装)，也可在 Mac 上[用 Xcode 运行源码](apple/README.md#从源码构建) |
+| [macOS 13+](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/Mochi-v1.2.0-macOS.zip) | 解压后打开 `Mochi.app`，支持 Apple 芯片和 Intel。采用临时签名，未经 Apple 公证。见 [Mac 使用说明](apple/README.md) |
+| [iOS 模拟器 ZIP](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/Mochi-v1.2.0-iOS-Simulator.zip) | 仅供 Mac 上的 iOS 模拟器使用。解压后把 `Mochi.app` 拖到已启动的模拟器中 |
+| [ESP32-C3 固件](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/Mochi-v1.2.0-ESP32-C3-4MB.zip) | 首次烧录和已有设备升级各有一份镜像，请按下方说明选用 |
 
-苹果端的 [Xcode 工程](apple/)随源码提供。两个 ZIP 要等 [GitHub Actions 构建和校验](https://github.com/Yuyuz1/Mochi/actions/workflows/apple.yml)通过后才会出现在本版附件中。下载时请核对发布页的 SHA-256 校验文件。
+苹果端的 [Xcode 工程](apple/)随源码提供。下载后可用 [SHA256SUMS.txt](https://github.com/Yuyuz1/Mochi/releases/download/v1.2.0/SHA256SUMS.txt) 核对原包，IPA 请在个人签名前校验。
 
 **蓝牙需手动连接。** 小屏通电后广播 `Mochi`。在助手里点「搜索」，再点目标小屏旁的「连接」。首次无线配对时，按提示输入小屏显示的六位数字。断开、掉线或重启助手后，需要重新搜索和选择。
 
@@ -96,7 +99,7 @@ python -m esptool --chip esp32c3 --port COM5 --baud 460800 write_flash 0x0 Mochi
 
 ## 首次连接
 
-1. **蓝牙**　小屏安装 v1.1.2 固件后通电，在 [Windows](desktop/README.md)、[Android](android/README.md) 或 [iOS 和 macOS](apple/README.md) 助手内搜索。多个设备都叫 `Mochi`，可用旁边的编号和信号强度区分。点目标行的「连接」，按提示完成配对。已通过 USB 绑定的 Windows 用户可直接点选连接。
+1. **蓝牙**　小屏安装固件后通电，在 [Windows](desktop/README.md)、[Android](android/README.md) 或 [iOS 和 macOS](apple/README.md) 助手内搜索。多个设备都叫 `Mochi`，可用旁边的编号和信号强度区分。点目标行的「连接」，按提示完成配对。已通过 USB 绑定的 Windows 用户可直接点选连接。
 2. **切换设备**　小屏一次可连接一台蓝牙设备。先在原助手点「断开」，再在新助手里搜索。小屏会恢复广播，助手不会自动抢连。
 3. **USB**　Windows 助手默认通过数据线连接，同时保存当前用户的蓝牙绑定。可让 Windows 走 USB 同步天气，手机或 Mac 走蓝牙发送频谱。
 4. **Wi-Fi**　在小屏读取热点信息，或在 Windows 助手点「显示热点信息」。加入对应的 `Mochi-XXXX` 热点，用手机或 Mac 助手点「连接热点」，也可以在浏览器打开 `http://192.168.4.1`。

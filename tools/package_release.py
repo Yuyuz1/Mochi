@@ -18,6 +18,7 @@ TAG = 'v' + VERSION
 SOURCE = f'https://github.com/Yuyuz1/Mochi/tree/{TAG}'
 GUIDE = f'https://github.com/Yuyuz1/Mochi/blob/{TAG}/README.md'
 FIRMWARE = ('Mochi-Plus-app.bin', 'Mochi-Plus-C3-4MB.bin')
+APPLE_FORMATS = {'macOS': 'zip', 'iOS-Simulator': 'zip', 'iOS-Unsigned': 'ipa'}
 NOTICES = ('LICENSE', 'desktop/LICENSE', 'mochi_plus/LICENSE', 'THIRD_PARTY.md',
            'tools/clock/noto-OFL.txt', 'tools/clock/outfit-OFL.txt')
 
@@ -60,6 +61,35 @@ def add_package(dest, label, files, guide, notices, built_at):
     return name
 
 
+def check_device_binary(binary):
+    """Both simulator and device builds can be arm64. Inspect the actual Mach-O platform."""
+    # mach_header_64, MH_MAGIC_64, CPU_TYPE_ARM64, MH_EXECUTE
+    if len(binary) < 32:
+        raise ValueError('Truncated iOS executable')
+    magic, cpu, _, kind, count, size = struct.unpack_from('<6I', binary)
+    offset, end = 32, 32 + size
+    if (magic, cpu, kind) != (0xfeedfacf, 0x0100000c, 2) or end > len(binary):
+        raise ValueError('Expected a thin arm64 iOS executable')
+    found = False
+    for _ in range(count):
+        if offset + 8 > end:
+            raise ValueError('Truncated Mach-O load command')
+        command, length = struct.unpack_from('<II', binary, offset)
+        if length < 8 or length % 8 or offset + length > end:
+            raise ValueError('Invalid Mach-O load command size')
+        if command == 0x32:  # LC_BUILD_VERSION
+            if found or length < 24:
+                raise ValueError('Invalid Mach-O build version')
+            platform, minimum, _, tools = struct.unpack_from('<4I', binary, offset + 8)
+            # PLATFORM_IOS=2, PLATFORM_IOSSIMULATOR=7. Target iOS 16.0.
+            if platform != 2 or minimum != 16 << 16 or length != 24 + tools * 8:
+                raise ValueError('Expected a physical iOS device target with minimum iOS 16.0')
+            found = True
+        offset += length
+    if not found or offset != end:
+        raise ValueError('Missing or inconsistent iOS build version')
+
+
 def read_client(path, platform):
     """Validate a signed APK or a pre-zipped Xcode bundle without repacking it."""
     data = path.read_bytes()
@@ -87,29 +117,47 @@ def read_client(path, platform):
                     'android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION')):
                 raise ValueError('Android manifest identity or version mismatch')
             notice = 'assets/LICENSE.txt'
-        else:
+        elif platform in APPLE_FORMATS:
             mac = platform == 'macOS'
-            prefix = 'Mochi.app/Contents/' if mac else 'Mochi.app/'
-            info = plistlib.loads(archive.read(prefix + 'Info.plist'))
+            device = platform == 'iOS-Unsigned'
+            prefix = 'Payload/Mochi.app/' if device else 'Mochi.app/'
+            if mac:
+                prefix += 'Contents/'
             executable = prefix + ('MacOS/Mochi' if mac else 'Mochi')
             resources = prefix + ('Resources/' if mac else '')
             notice = resources + 'LICENSE.txt'
-            expected = 'macosx' if mac else 'iphonesimulator'
+            required = {prefix + 'Info.plist', executable, notice, resources + 'Assets.car',
+                        *(resources + f'mood{i}.png' for i in range(6))}
+            optional = {prefix + 'PkgInfo'}
+            if mac:
+                required.add(prefix + '_CodeSignature/CodeResources')
+                optional.add(resources + 'AppIcon.icns')
+            elif not device:
+                optional.add(prefix + '_CodeSignature/CodeResources')
+            if not required.issubset(entries) or any(not archive.getinfo(n).file_size for n in required):
+                raise ValueError(f'Missing Apple bundle files: {platform}')
+            info = plistlib.loads(archive.read(prefix + 'Info.plist'))
+            expected = {'macOS': 'MacOSX', 'iOS-Simulator': 'iPhoneSimulator',
+                        'iOS-Unsigned': 'iPhoneOS'}[platform]
             if (info.get('CFBundleIdentifier') != 'com.yuyuz1.mochi' or
+                    info.get('CFBundlePackageType') != 'APPL' or
                     info.get('CFBundleShortVersionString') != VERSION or
                     not all(info.get(key) for key in ('NSMicrophoneUsageDescription',
                                                       'NSLocalNetworkUsageDescription',
                                                       'NSBluetoothAlwaysUsageDescription')) or
-                    info.get('DTPlatformName') != expected or
+                    info.get('DTPlatformName') != expected.lower() or
+                    info.get('CFBundleSupportedPlatforms') != [expected] or
                     info.get('CFBundleExecutable') != 'Mochi' or
                     not archive.getinfo(executable).external_attr >> 16 & 0o111):
                 raise ValueError(f'Unexpected Apple bundle or permissions: {platform}')
-            required = {prefix + 'Info.plist', executable, notice,
-                        *(resources + f'mood{i}.png' for i in range(6))}
-            optional = {prefix + 'PkgInfo', prefix + '_CodeSignature/CodeResources',
-                        resources + 'AppIcon.icns', resources + 'Assets.car'}
-            if mac:
-                required.add(prefix + '_CodeSignature/CodeResources')
+            if device:
+                if (info.get('MinimumOSVersion') != '16.0' or info.get('UIDeviceFamily') != [1, 2]
+                        or info.get('LSRequiresIPhoneOS') is not True
+                        or not info.get('DTSDKName', '').startswith('iphoneos')
+                        or info.get('CFBundleVersion') != VERSION.replace('.', '')):
+                    raise ValueError('Expected an iOS 16+ build for iPhone and iPad')
+                check_device_binary(archive.read(executable))
+            elif mac:
                 binary = archive.read(executable)
                 magic, count = struct.unpack_from('>II', binary)
                 step = 20 if magic == 0xcafebabe else 32
@@ -117,15 +165,17 @@ def read_client(path, platform):
                         {struct.unpack_from('>I', binary, 8 + step * i)[0] for i in range(2)}
                         != {0x01000007, 0x0100000c}):
                     raise ValueError('Expected a universal macOS app for x86_64 and arm64')
-            if not required.issubset(entries):
-                raise ValueError(f'Missing Apple bundle files: {platform}')
             for name in set(entries) - required - optional:
-                if name.endswith('/') and name.startswith(('Mochi.app/', '__MACOSX/')):
+                if device and name in ('Payload/', prefix):
                     continue
-                if name.startswith('__MACOSX/') and PurePosixPath(name).name.startswith('._'):
+                if not device and name.endswith('/') and name.startswith(('Mochi.app/', '__MACOSX/')):
+                    continue
+                if not device and name.startswith('__MACOSX/') and PurePosixPath(name).name.startswith('._'):
                     continue
                 if not re.fullmatch(re.escape(resources) + r'AppIcon[\d@~a-zA-Z_.-]+\.png', name):
                     raise ValueError(f'Unexpected Apple resource: {name}')
+        else:
+            raise ValueError(f'Unknown client platform: {platform}')
         license_text = (ROOT / 'mochi_plus/LICENSE').read_text(encoding='utf-8')
         if archive.read(notice).decode('utf-8').splitlines() != license_text.splitlines():
             raise ValueError(f'Missing MIT notice: {path.name}')
@@ -137,7 +187,7 @@ def main():
     parser.add_argument('--exe', type=Path, default=ROOT / '.build/desktop-dist/Mochi.exe')
     parser.add_argument('--firmware', type=Path, default=ROOT / '.build/firmware/dist')
     parser.add_argument('--android', type=Path, help='Directory containing the verified APK')
-    parser.add_argument('--apple', type=Path, help='Directory containing both Xcode ZIPs')
+    parser.add_argument('--apple', type=Path, help='Directory containing the macOS and simulator ZIPs and unsigned iOS IPA')
     args = parser.parse_args()
     dest = ROOT / '.build' / 'releases' / TAG
     dest.mkdir(parents=True, exist_ok=True)
@@ -158,9 +208,8 @@ def main():
     if manifest.splitlines() != checksums(images).decode('ascii').splitlines():
         raise ValueError('Firmware checksum mismatch')
     clients = {}
-    for folder, platform, ext in ((args.android, 'Android', 'apk'),
-                                  (args.apple, 'macOS', 'zip'),
-                                  (args.apple, 'iOS-Simulator', 'zip')):
+    for platform, ext in {'Android': 'apk', **APPLE_FORMATS}.items():
+        folder = args.android if platform == 'Android' else args.apple
         if folder is not None:
             name = f'Mochi-{TAG}-{platform}.{ext}'
             clients[name] = read_client(folder / name, platform)
