@@ -180,7 +180,10 @@ final class BluetoothLink: NSObject, PanelTransport {
 
     func perform(_ command: Command) async throws {
         let line = try BLEMessage.line(command)
-        if line == "PHOTO CLEAR" {
+        if case .live(_, .start) = command {
+            let response = try await exchange(line, expect: "LIVE ")
+            try BLEMessage.confirmLiveStart(response)
+        } else if line == "PHOTO CLEAR" {
             try await photo(line, expecting: "PHOTO CLEARED")
         } else {
             _ = try await exchange(line)

@@ -43,7 +43,7 @@ final class PanelAPI: PanelTransport {
         guard let url = URL(string: endpoint + route) else { throw PanelError.invalid }
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if case let .photo(body) = command {
+        if let body = try command.body {
             guard body.utf8.count <= 3880 else { throw PanelError.invalid }
             request.httpMethod = "POST"
             request.setValue("text/plain", forHTTPHeaderField: "Content-Type")

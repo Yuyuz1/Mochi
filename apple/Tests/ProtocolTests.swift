@@ -19,6 +19,8 @@ struct ProtocolTests {
         precondition((try? BLEMessage.fragments(String(repeating: "A", count: 833), limit: 20)) == nil)
         precondition((try? Panel.decode(Data("{}".utf8))) == nil)
         try await testHotspot()
+        try testSpectrum()
+        try testLive()
 
         let commands: [(Command, String)] = [
             (.state, "INFO"), (.page(.focus), "MODE focus"), (.home(.photo), "HOME photo"),
@@ -68,7 +70,16 @@ struct ProtocolTests {
          "photoId":"","focus":{"phase":"work","status":"idle","left":1500,"rounds":0,"times":[25,5,15]}}
         """
         let legacy = try Panel.decode(Data(state.utf8))
-        precondition(legacy.apKey == nil)
+        precondition(legacy.apKey == nil && legacy.live == nil)
+        for id in ["00000000", "ff0a1234", "", "abcdABCD", "0000000", "1a2345678", "livehere"] {
+            let json = state.replacingOccurrences(of: "\"version\":4", with: "\"version\":4,\"live\":\"\(id)\"")
+            let decoded = try? Panel.decode(Data(json.utf8))
+            if id.isEmpty || LiveAudio.validID(id) {
+                precondition(decoded?.live == id)
+            } else {
+                precondition(decoded == nil)
+            }
+        }
         let updated = state.replacingOccurrences(of: "\"version\":4", with: "\"version\":4,\"apKey\":true,\"pair\":false")
         let current = try Panel.decode(Data(updated.utf8))
         precondition(current.apKey == true && current.pair == false)
@@ -116,10 +127,103 @@ struct ProtocolTests {
         print("Hotspot capability, validation, BLE encoding and acknowledgements passed")
     }
 
+    static func testSpectrum() throws {
+        for rate in [8_000.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+            var fft = Spectrum(sampleRate: rate)
+            let zero = [Float](repeating: 0, count: fft.size)
+            precondition(fft.measure([zero]) == Spectrum.silence)
+            precondition(fft.measure([[.nan]]) == Spectrum.silence)
+            let invalid = [Float](repeating: .nan, count: fft.size)
+            precondition(fft.measure([invalid]) == Spectrum.silence)
+            var last = -1
+            for hz in [95.0, 440.0, 2_000.0, 10_000.0] where hz < rate * 0.45 {
+                let step = 2 * Double.pi * hz / rate
+                let signal = (0..<fft.size).map { Float(sin(step * Double($0)) * 0.4) }
+                let levels = fft.measure([signal, signal.map { -$0 }])
+                guard levels.count == 16, let peak = levels.max(), let position = levels.firstIndex(of: peak)
+                else { preconditionFailure("Missing spectrum") }
+                precondition(peak > 100 && position > last, "Unexpected \(hz) Hz peak at \(rate) Hz")
+                last = position
+                precondition(fft.measure([zero]) == Spectrum.silence)
+            }
+        }
+        print("16-band spectrum, stereo phase, non-finite input and silence passed")
+    }
+
+    static func testLive() throws {
+        let id = "0123abcd"
+        let data = (0..<16).map { UInt8($0 * 17) }
+        let commands: [(LiveAudio, String)] = [
+            (.start, "START"), (.frame(data), "00112233445566778899aabbccddeeff"), (.stop, "STOP")
+        ]
+        for (action, suffix) in commands {
+            let command = Command.live(id, action)
+            let route = try command.route
+            let body = try command.body
+            let line = try BLEMessage.line(command)
+            precondition(route == "live" && body == line && line == "LIVE \(id) \(suffix)")
+            var receiver = BLEAssembly()
+            var result: String?
+            for packet in try BLEMessage.fragments(line, limit: 20) { result = try receiver.consume(packet) }
+            precondition(result == line)
+        }
+        for bad in ["", "0123ABCd", "0123456z", "1234567", "123456789", "1234567 "] {
+            precondition((try? BLEMessage.line(.live(bad, .start))) == nil)
+        }
+        for count in [0, 15, 17] {
+            let invalid = Command.live(id, .frame([UInt8](repeating: 1, count: count)))
+            precondition((try? BLEMessage.line(invalid)) == nil)
+        }
+        try BLEMessage.confirmLiveStart("LIVE OK")
+        do {
+            try BLEMessage.confirmLiveStart("LIVE ERROR")
+            preconditionFailure("An occupied panel accepted the session")
+        } catch PanelError.rejected { }
+        do {
+            try BLEMessage.confirmLiveStart("LIVE OK extra")
+            preconditionFailure("Malformed live acknowledgement accepted")
+        } catch PanelError.incompatible { }
+        print("Mobile audio commands, BLE frames and start acknowledgement passed")
+    }
+
+    static func testLiveHTTP(_ api: PanelAPI) async throws {
+        let id = "0000abcd"
+        let start = Command.live(id, .start)
+        let frame = Command.live(id, .frame([UInt8](repeating: 78, count: 16)))
+        let stop = Command.live(id, .stop)
+        try await api.perform(start)
+        let owner = try await api.state()
+        precondition(start.confirmed(by: owner))
+        do {
+            try await api.perform(.live("eeeeffff", .start))
+            preconditionFailure("Another mobile device took the stream")
+        } catch PanelError.rejected { }
+        try await api.perform(.live(id, .frame(Spectrum.silence)))
+        let quiet = try await api.state()
+        precondition(quiet.audio && !quiet.playing)
+        try await api.perform(frame)
+        let playing = try await api.state()
+        precondition(playing.audio && playing.playing && frame.confirmed(by: playing))
+        try await api.perform(stop)
+        let released = try await api.state()
+        precondition(released.live == "" && stop.confirmed(by: released))
+        do {
+            try await api.perform(frame)
+            preconditionFailure("Stale frame accepted after stop")
+        } catch PanelError.rejected { }
+        try await api.perform(start)
+        try await api.perform(.page(.face))
+        let changed = try await api.state()
+        precondition(changed.live == "" && changed.mode == .face)
+        print("Live HTTP start, ownership, bands, stop and page change passed")
+    }
+
     static func testHTTP(_ port: UInt16, clock: Command, image: PhotoPacket) async throws {
         let api = PanelAPI(testPort: port)
         let initial = try await api.state()
         precondition(initial.storage && !initial.photo && !initial.time && initial.apKey == true)
+        precondition(initial.live == "")
+        try await testLiveHTTP(api)
         let commands: [Command] = [
             clock, .page(.clock), .mood(.shy), .home(.face), .brightness(33),
             .page(.focus), .durations([45, 10, 20]), .timer(.start), .timer(.pause),

@@ -15,7 +15,11 @@ final class Companion: ObservableObject {
     @Published private(set) var cancelled = false
     @Published private(set) var detail: String?
     @Published private(set) var notice: String?
-    @Published var page: Page = .face
+    @Published var page: Page = .face {
+        didSet { if page != .music { stopMusic() } }
+    }
+    @Published private(set) var music: MusicSource?
+    @Published private(set) var streaming = false
 
     private var transport: (any PanelTransport)?
     private var bluetooth: BluetoothLink?
@@ -24,8 +28,12 @@ final class Companion: ObservableObject {
     private var refreshing: Task<Void, Never>?
     private var operation: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
+    private var queued: Task<Void, Never>?
+    private var musicTask: Task<Void, Never>?
+    private var liveID: String?
+    private var frameBusy = false
 
-    var ready: Bool { panel != nil && !writing }
+    var ready: Bool { panel != nil && !writing && (music == nil || streaming) }
     var usingBluetooth: Bool { stage == .connected && bluetooth != nil }
     var status: String {
         switch stage {
@@ -48,6 +56,7 @@ final class Companion: ObservableObject {
     }
 
     func disconnect() {
+        stopMusic()
         revision += 1
         polling?.cancel()
         refreshing?.cancel()
@@ -56,6 +65,8 @@ final class Companion: ObservableObject {
         polling = nil
         refreshing = nil
         operation = nil
+        queued = nil
+        frameBusy = false
         bluetooth?.close()
         bluetooth = nil
         transport = nil
@@ -142,7 +153,7 @@ final class Companion: ObservableObject {
                 stage = .connected
                 polling = Task { [weak self] in
                     while !Task.isCancelled {
-                        let running = self?.panel?.focus.status == .running
+                        let running = self?.panel?.focus.status == .running || self?.streaming == true
                         do { try await Task.sleep(nanoseconds: running ? 900_000_000 : 2_500_000_000) }
                         catch { return }
                         guard let self, self.revision == request else { return }
@@ -156,16 +167,34 @@ final class Companion: ObservableObject {
         }
     }
 
-    // One read may be in flight when a button is tapped. Let it finish before
-    // the command so its response cannot be mistaken for an acknowledgement.
+    // BLE has one request slot. Preserve order across reads, button actions,
+    // and the one in-flight spectrum frame. Never queue a stream of PCM data.
+    @discardableResult
+    private func enqueue(_ action: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let previous = queued
+        let next = Task {
+            await previous?.value
+            if !Task.isCancelled { await action() }
+        }
+        queued = next
+        return next
+    }
+
+    private func update(_ latest: Panel) {
+        panel = latest
+        if streaming && (latest.live != liveID || latest.mode != .music) {
+            stopMusic("小屏已切换页面或结束本次律动。")
+        }
+    }
+
     private func refresh() {
-        guard let api = transport, ready, refreshing == nil else { return }
+        guard let api = transport, panel != nil, !writing, refreshing == nil else { return }
         let request = revision
-        refreshing = Task {
+        refreshing = enqueue { [self] in
             defer { if request == revision { refreshing = nil } }
             do {
                 let latest = try await api.state()
-                if request == revision { panel = latest }
+                if request == revision { update(latest) }
             } catch {
                 if request == revision { report(error) }
             }
@@ -177,7 +206,7 @@ final class Companion: ObservableObject {
         guard let api = transport, ready else { return }
         let request = revision
         writing = true
-        operation = Task {
+        operation = enqueue { [self] in
             defer {
                 if request == revision {
                     writing = false
@@ -185,17 +214,107 @@ final class Companion: ObservableObject {
                     progress = nil
                 }
             }
-            await refreshing?.value
             guard request == revision else { return }
             do {
                 let latest = try await action(api, request)
                 guard request == revision else { return }
-                panel = latest
+                update(latest)
                 if let note { inform(note) }
             } catch {
                 if request == revision { report(error) }
             }
         }
+    }
+
+    func startMusic(file: URL? = nil) {
+        guard ready, page == .music, music == nil, panel?.live == "", let api = transport else { return }
+        let source = MusicSource(file: file)
+        let id = String(format: "%08x", UInt32.random(in: .min ... .max))
+        music = source
+        source.onFinished = { [weak self, weak source] issue in
+            guard let self, let source, self.music === source else { return }
+            self.stopMusic(issue?.message ?? "播放完毕")
+        }
+        musicTask = Task {
+            do {
+                // Permission prompts and document loading never occupy the BLE slot.
+                try Task.checkCancellation()
+                try await source.prepare()
+                guard music === source else { return }
+                let opening = enqueue { [self] in
+                    guard music === source else { return }
+                    guard panel?.live == "" else { stopMusic("其他设备正在律动。"); return }
+                    liveID = id
+                    do {
+                        let start = Command.live(id, .start)
+                        try await api.perform(start)
+                        guard music === source else { return }
+                        let latest = try await api.state()
+                        guard music === source else { return }
+                        update(latest)
+                        guard start.confirmed(by: latest) else { throw PanelError.rejected }
+                        try source.play()
+                        streaming = true
+                    } catch {
+                        if music === source { musicFailed(error) }
+                    }
+                }
+                await opening.value
+                while music === source && streaming && !Task.isCancelled {
+                    let levels = try await source.nextFrame()
+                    if !writing && refreshing == nil && !frameBusy && music === source {
+                        sendFrame(levels, source: source, id: id, api: api)
+                    }
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                }
+            } catch {
+                guard music === source else { return }
+                let fallback = file == nil ? MusicIssue.input : MusicIssue.file
+                stopMusic(((error as? MusicIssue) ?? fallback).message)
+            }
+        }
+    }
+
+    private func sendFrame(_ levels: [UInt8], source: MusicSource, id: String, api: any PanelTransport) {
+        frameBusy = true
+        let request = revision
+        enqueue { [self] in
+            defer { if request == revision { frameBusy = false } }
+            guard music === source else { return }
+            do {
+                try await api.perform(.live(id, .frame(levels)))
+            } catch {
+                if music === source { musicFailed(error) }
+            }
+        }
+    }
+
+    private func musicFailed(_ error: Error) {
+        switch error {
+        case let issue as MusicIssue: stopMusic(issue.message)
+        case PanelError.rejected: stopMusic("小屏未接受本次律动。请确认其他设备已停止，再重新开始。")
+        default: report(error)
+        }
+    }
+
+    func stopMusic(_ note: String? = nil) {
+        guard let source = music else { return }
+        musicTask?.cancel()
+        musicTask = nil
+        source.stop()
+        music = nil
+        streaming = false
+        if let id = liveID, let api = transport {
+            liveID = nil
+            let request = revision
+            // Release the original session only. On link loss the firmware
+            // also drops it without requiring another packet from the app.
+            enqueue { [weak self] in
+                try? await api.perform(.live(id, .stop))
+                if self?.revision == request { self?.refresh() }
+            }
+        }
+        if let note { inform(note) }
     }
 
     func send(_ command: Command, note: String? = nil) {

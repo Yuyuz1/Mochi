@@ -88,6 +88,8 @@ struct Panel: Decodable {
     let time, weather: Bool
     let temp10, code: Int
     let playing, audio: Bool
+    // Missing on older firmware, empty when no mobile source holds the screen.
+    let live: String?
     let storage, photo: Bool
     let photoId: String
     let focus: Focus
@@ -99,6 +101,7 @@ struct Panel: Decodable {
               (0...state.focus.duration).contains(state.focus.left),
               state.photoId.utf8.count == (state.photo ? 8 : 0),
               state.photoId.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              state.live.map({ $0.isEmpty || LiveAudio.validID($0) }) ?? true,
               (-1000...800).contains(state.temp10), (0...99).contains(state.code)
         else { throw PanelError.incompatible }
         return state
@@ -113,11 +116,32 @@ enum TimerCommand: String {
     case start, pause, skip, reset
 }
 
+enum LiveAudio {
+    case start, stop, frame([UInt8])
+
+    static func validID(_ id: String) -> Bool {
+        id.utf8.count == 8 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    func line(_ id: String) throws -> String {
+        guard Self.validID(id) else { throw PanelError.invalid }
+        let prefix = "LIVE \(id) "
+        switch self {
+        case .start: return prefix + "START"
+        case .stop: return prefix + "STOP"
+        case let .frame(bands):
+            guard bands.count == 16 else { throw PanelError.invalid }
+            return prefix + bands.map { String(format: "%02x", $0) }.joined()
+        }
+    }
+}
+
 enum Command {
     case state, sync(Date, TimeZone)
     case page(Page), mood(Mood), home(Home), brightness(Int)
     case timer(TimerCommand), durations([Int])
     case photo(String)
+    case live(String, LiveAudio)
 
     func confirmed(by state: Panel) -> Bool {
         switch self {
@@ -129,6 +153,8 @@ enum Command {
         case let .brightness(value): return state.brightness == value
         case let .durations(times): return state.focus.times == times
         case let .photo(line): return line == "PHOTO CLEAR" && !state.photo
+        case let .live(id, .stop): return state.live != id
+        case let .live(id, _): return state.live == id && state.mode == .music
         case .timer(.start): return state.focus.status == .running
         case .timer(.pause): return state.focus.status == .paused || state.focus.status == .done
         case .timer(.reset): return state.focus.status == .idle && state.focus.rounds == 0
@@ -158,6 +184,17 @@ enum Command {
                 guard Focus.valid(times) else { throw PanelError.invalid }
                 return "focus?action=set&work=\(times[0])&short=\(times[1])&long=\(times[2])"
             case .photo: return "photo"
+            case .live: return "live"
+            }
+        }
+    }
+
+    var body: String? {
+        get throws {
+            switch self {
+            case let .photo(text): return text
+            case let .live(id, action): return try action.line(id)
+            default: return nil
             }
         }
     }

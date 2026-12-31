@@ -42,7 +42,7 @@ final class Panel {
     static final class State {
         final int mode, home, brightness, face, phase, left, rounds, temperature, weatherCode;
         final boolean time, weather, online, playing, audio, photo, storage, pair, apKey;
-        final String status, photoId;
+        final String status, photoId, live;
         final int[] times = new int[3];
 
         State(JSONObject json) throws JSONException {
@@ -61,6 +61,11 @@ final class Panel {
             online = json.getBoolean("online");
             playing = json.getBoolean("playing");
             audio = json.getBoolean("audio");
+            // A missing field denotes legacy firmware. Never assume it can accept audio.
+            live = json.has("live") ? json.getString("live") : null;
+            if (live != null && (!(json.opt("live") instanceof String)
+                    || (!live.isEmpty() && !live.matches("[0-9a-f]{8}"))))
+                throw new JSONException("live");
             photo = json.getBoolean("photo");
             storage = json.getBoolean("storage");
             photoId = json.getString("photoId");
@@ -94,15 +99,18 @@ final class Panel {
 
     private final Connection link;
     private final Radio radio;
-    private boolean canSetPassword;
+    private boolean canSetPassword, canStream;
     Panel(Connection link) { this.link = link; this.radio = null; }
     Panel(Radio radio) { this.link = null; this.radio = radio; }
 
     private JSONObject request(String endpoint, String body) throws IOException, JSONException {
         HttpURLConnection c = link.open(new URL(ORIGIN + endpoint));
         try {
-            c.setConnectTimeout(1500);
-            c.setReadTimeout(body == null ? 2200 : 4500);
+            boolean audio = endpoint.equals("live");
+            c.setConnectTimeout(audio ? 800 : 1500);
+            int timeout = body == null ? 2200 : 4500;
+            if (audio) timeout = body.endsWith(" START") ? 1800 : 900;
+            c.setReadTimeout(timeout);
             c.setUseCaches(false);
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("Connection", "close");
@@ -133,12 +141,40 @@ final class Panel {
     }
 
     State state() throws IOException, JSONException {
-        if (radio == null) return new State(request("state", null));
-        String reply = radio.exchange("INFO", "STATE ");
-        if (reply == null || !reply.startsWith("STATE ")) throw new IOException("Invalid state reply");
-        State state = new State(new JSONObject(reply.substring(6)));
+        State state;
+        if (radio == null) state = new State(request("state", null));
+        else {
+            String reply = radio.exchange("INFO", "STATE ");
+            if (reply == null || !reply.startsWith("STATE ")) throw new IOException("Invalid state reply");
+            state = new State(new JSONObject(reply.substring(6)));
+        }
         canSetPassword = state.apKey;
+        canStream = state.live != null;
         return state;
+    }
+
+    void startLive(String id) throws IOException, JSONException { live(id, "START"); }
+    void stopLive(String id) throws IOException, JSONException { live(id, "STOP"); }
+
+    void levels(String id, byte[] values) throws IOException, JSONException {
+        if (values.length != 16) throw new IllegalArgumentException("levels");
+        StringBuilder hex = new StringBuilder(32);
+        for (byte level : values)
+            hex.append(Character.forDigit((level & 255) >> 4, 16)).append(Character.forDigit(level & 15, 16));
+        live(id, hex.toString());
+    }
+
+    private void live(String id, String data) throws IOException, JSONException {
+        if (!canStream) throw new Rejected("手机律动需要 v1.1.2 或更新的固件。");
+        if (!id.matches("[0-9a-f]{8}")) throw new IllegalArgumentException("live id");
+        String command = "LIVE " + id + " " + data;
+        if (radio == null) {
+            if (!request("live", command).getBoolean("ok")) throw new Rejected("小屏未接受律动。");
+        } else if (data.equals("START")) {
+            String reply = radio.exchange(command, "LIVE ");
+            if ("LIVE ERROR".equals(reply)) throw new Rejected("小屏正忙，请先停止其他设备上的律动。");
+            if (!"LIVE OK".equals(reply)) throw new IOException("Missing live acknowledgement");
+        } else radio.exchange(command, null);
     }
 
     static boolean validPassword(CharSequence value) {

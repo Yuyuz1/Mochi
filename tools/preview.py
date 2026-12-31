@@ -154,6 +154,52 @@ class Photos:
             raise ValueError
 
 
+class Live:
+    """Model the panel's single foreground audio source without opening any devices."""
+    owner = None
+    updated = last_frame = last_sound = None
+
+    def expire(self, state, now):
+        if state['live'] and (state['mode'] != 'music' or now - self.updated >= 2.5):
+            self.release(state)
+
+    def release(self, state):
+        state['live'] = ''
+        self.owner = self.updated = self.last_frame = self.last_sound = None
+
+    def apply(self, state, command, peer, now):
+        self.expire(state, now)
+        match = re.fullmatch(r'LIVE ([0-9a-f]{8}) (START|STOP|[0-9a-f]{32})', command)
+        if not match:
+            raise ValueError
+        session, value = match.groups()
+        if state['live'] and (state['live'] != session or peer != self.owner):
+            raise ValueError
+        if value == 'START':
+            state.update(mode='music', pair=False, live=session)
+            self.owner = peer
+        elif not state['live']:
+            raise ValueError
+        elif value == 'STOP':
+            self.release(state)
+            return
+        else:
+            self.last_frame = now
+            state['frames'] += 1
+            if int(value, 16):
+                self.last_sound = now
+        self.updated = now
+
+    def indicators(self, state, now):
+        self.expire(state, now)
+        if not state['live']:
+            # The simulated Windows client supplies a signal whenever music is selected.
+            active = state['mode'] == 'music' and state['online']
+            return dict(audio=active, playing=active)
+        audio = self.last_frame is not None and now - self.last_frame < .65
+        return dict(audio=audio, playing=audio and self.last_sound is not None and now - self.last_sound < .45)
+
+
 class Preview(BaseHTTPRequestHandler):
     def send_body(self, data, mime, status=200):
         self.send_response(status)
@@ -175,8 +221,9 @@ class Preview(BaseHTTPRequestHandler):
         if request.path == "/api/state":
             with self.server.lock:
                 photo = self.server.photos.saved
+                levels = self.server.live.indicators(self.server.state, monotonic())
                 snapshot = dict(self.server.state, up=int(monotonic() - self.server.started),
-                                focus=self.server.timer.snapshot(), photo=bool(photo), photoId=photo)
+                                focus=self.server.timer.snapshot(), photo=bool(photo), photoId=photo, **levels)
             return self.reply(snapshot)
         if request.path not in ("/api/time", "/api/set", "/api/focus"):
             return self.reply(status=404)
@@ -203,21 +250,26 @@ class Preview(BaseHTTPRequestHandler):
             return self.reply(status=400)
         with self.server.lock:
             self.server.state.update(changes)
-            if "mode" in changes:
-                active = self.server.state["online"] and changes["mode"] == "music"
-                self.server.state.update(audio=active, playing=active)
+            self.server.live.expire(self.server.state, monotonic())
         self.reply()
 
     def do_POST(self):
-        if self.path != "/api/photo":
+        if self.path not in ("/api/photo", "/api/live"):
             return self.reply(status=404)
         try:
-            size = number(self.headers.get("Content-Length", ""), 1, 3880)
+            live = self.path == "/api/live"
+            if live and (not self.headers.get("Content-Type") or self.headers.get_content_type() != "text/plain"):
+                raise ValueError
+            size = number(self.headers.get("Content-Length", ""), 1, 46 if live else 3880)
             command = self.rfile.read(size).decode("ascii")
             with self.server.lock:
-                self.server.photos.apply(command)
-                if command == "PHOTO END":
-                    self.server.state.update(mode="photo", pair=False, audio=False, playing=False)
+                if live:
+                    self.server.live.apply(self.server.state, command, self.client_address[0], monotonic())
+                else:
+                    self.server.photos.apply(command)
+                    if command == "PHOTO END":
+                        self.server.state.update(mode="photo", pair=False)
+                        self.server.live.release(self.server.state)
         except ValueError:
             return self.reply(status=400)
         self.reply()
@@ -232,12 +284,13 @@ def make_server(port=8765, offline=False, ble=False):
     server.lock = Lock()
     server.started = monotonic()
     server.timer, server.photos = Timer(), Photos()
+    server.live = Live()
     server.state = dict(version=4, music=True, bands=16, mode="clock", home="clock", brightness=78, face=0,
                         faceFrames=0, frames=0, storage=True,
                         online=not offline, usb=not offline and not ble, bt=True, ble=not offline and ble,
                         time=not offline, weather=not offline, ap=True, apKey=True, pair=offline, up=0, heap=101232,
                         stations=1, city=not offline, temp10=216, code=2,
-                        audio=False, playing=False)
+                        live="")
     if offline:
         server.state.update(code=0, temp10=0)
     return server

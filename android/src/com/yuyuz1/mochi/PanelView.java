@@ -19,6 +19,9 @@ final class PanelView extends View {
     private Panel.State state;
     private int mode;
     private Bitmap picture;
+    private byte[] local;
+    private final float[] bars = new float[Spectrum.BANDS], peaks = new float[Spectrum.BANDS];
+    private long lastFrame;
 
     PanelView(Context context) {
         super(context);
@@ -29,6 +32,24 @@ final class PanelView extends View {
         mode = page;
         state = value;
         picture = image;
+        invalidate();
+    }
+
+    void levels(byte[] frame) {
+        local = frame;
+        if (frame == null) {
+            java.util.Arrays.fill(bars, 0);
+            java.util.Arrays.fill(peaks, 0);
+        } else {
+            long now = SystemClock.uptimeMillis();
+            float dt = Math.min(1f, (now - lastFrame) / 1000f);
+            lastFrame = now;
+            for (int i = 0; i < frame.length; i++) {
+                float target = (frame[i] & 255) * (126f / 255f);
+                bars[i] = Math.max(target, bars[i] - 215 * dt);
+                peaks[i] = Math.max(bars[i], peaks[i] - 115 * dt);
+            }
+        }
         invalidate();
     }
 
@@ -103,21 +124,23 @@ final class PanelView extends View {
 
     private void spectrum(Canvas c) {
         fill(c, 0xff0a0d1b);
-        boolean playing = state != null && state.playing;
+        boolean playing = local == null && state != null && state.playing;
         double t = SystemClock.uptimeMillis() / 270.0;
         for (int i = 0; i < 16; i++) {
             float x = 35 + i * 16;
-            float h = playing ? (float) (23 + 40 * (1 + Math.sin(i * .79 + t)) +
+            float h = local != null ? 7 + bars[i] : playing ? (float) (23 + 40 * (1 + Math.sin(i * .79 + t)) +
                     16 * (1 + Math.sin(i * .66 - t * 1.8))) : 7f;
             p.setColor(Color.HSVToColor(new float[]{161 + i * 8, .67f, 1}));
             c.drawRoundRect(x, 163 - h, x + 10, 163, 4, 4, p);
-            if (playing) {
+            if (playing || peaks[i] > 1) {
                 p.setColor(0xffe4e4ff);
-                c.drawRoundRect(x, 153 - h, x + 10, 156 - h, 1, 1, p);
+                float top = playing ? h : 7 + peaks[i];
+                c.drawRoundRect(x, 153 - top, x + 10, 156 - top, 1, 1, p);
             }
         }
+        if (local != null) return;
         if (playing && isShown()) postInvalidateDelayed(60);
-        else label(c, state != null && state.audio ? "等待电脑播放" : "等待电脑助手", 100, 17, -1, true);
+        else label(c, state != null && state.audio ? "等待播放" : "等待音源", 100, 17, -1, true);
     }
 
     private void clock(Canvas c) {

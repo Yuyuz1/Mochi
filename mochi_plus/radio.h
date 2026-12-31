@@ -131,6 +131,7 @@ static void bindUsb(){
   Serial.printf("BOUND %s %s\n",NimBLEDevice::getAddress().toString().c_str(),key);
 }
 static void reset(){
+  if(liveAudio.disconnectBluetooth())clearAudio();
   if(established)mbedtls_gcm_free(&cipher);
   paired=established=false;used=part=0;sent=received=0;
 }
@@ -224,7 +225,7 @@ static void poll(void (*command)(const String &,bool)){
     }else if(e.handle==peer){
       if(e.kind==Detached){
         reset();subscribed=false;peer=NONE;showBlePrompt(false);
-        if(radioLink){linked=false;clearAudio();dirty=true;}
+        if(radioLink){linked=false;clearDesktopAudio();}
         if(PhotoStore::writer && PhotoStore::owner==PhotoStore::Bluetooth)PhotoStore::cancel();
       }else if(e.kind==Prompt){
         uint32_t code;

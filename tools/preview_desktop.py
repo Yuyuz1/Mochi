@@ -499,6 +499,14 @@ def main():
     still = bars.grab().toImage()
     bars.advance(SILENCE, 1 / 30)
     assert still == bars.grab().toImage()
+    window.device(dict(state, mode='music', live='0012abcd', playing=True))
+    hub.notices.put(('music_status', '电脑音频'))
+    window.poll()
+    assert not hub.listening and not bars.timer.isActive() and window.music.other_source.isVisible()
+    assert window.music.source.text() == '手机或 Mac' and window.music.status.text() == '正在律动'
+    window.device(dict(state, mode='music', live='', playing=False))
+    assert hub.listening and bars.isVisible() and bars.timer.isActive()
+    assert window.music.source.text() == 'Windows 默认输出' and hub.cmd.empty()
     window.device(state)
     assert not hub.listening
     window.device({**state, 'mode': 'music'})

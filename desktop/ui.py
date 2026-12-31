@@ -305,18 +305,39 @@ class MusicPage(QWidget):
         body = layout(True, self)
         self.bars = SpectrumBars(hub)
         body.addWidget(self.bars, 1)
+        self.other_source = label('请在小屏上查看实时频谱', 17, '#C4DAFC', bold=True)
+        self.other_source.setStyleSheet('color:#C4DAFC;background:#080C1C;border-radius:16px')
+        self.other_source.setAlignment(Qt.AlignCenter)
+        self.other_source.hide()
+        body.addWidget(self.other_source, 1)
         body.addSpacing(20)
         row = layout(space=8)
         row.addWidget(picture('speaker', 18))
-        row.addWidget(label('Windows 默认输出', 14, bold=True))
+        self.source = label('Windows 默认输出', 14, bold=True)
+        row.addWidget(self.source)
         row.addStretch()
         self.status = label('等待播放', 13, GRAY)
         row.addWidget(self.status)
         body.addLayout(row)
         body.addSpacing(10)
-        hint = label(f'{BAND_COUNT} 根柱子按频率从低到高排列。仅在此页分析电脑声音，不使用麦克风，也不保存音频。', 12, GRAY)
-        hint.setWordWrap(True)
-        body.addWidget(hint)
+        self.local_hint = f'{BAND_COUNT} 根柱子按频率从低到高排列。仅在此页分析电脑声音，不使用麦克风，也不保存音频。'
+        self.hint = label(self.local_hint, 12, GRAY)
+        self.hint.setWordWrap(True)
+        body.addWidget(self.hint)
+        self.remote = False
+
+    def device(self, data):
+        remote = bool(data.get('live'))
+        if remote != self.remote:
+            self.remote = remote
+            self.bars.setVisible(not remote)
+            self.other_source.setVisible(remote)
+            self.source.setText('手机或 Mac' if remote else 'Windows 默认输出')
+            self.hint.setText('电脑已暂停分析声音。请在发送端停止律动，即可切回电脑音源。'
+                              if remote else self.local_hint)
+            self.status.setText('等待播放')
+        if remote:
+            self.status.setText('正在律动' if data.get('playing') else '等待声音')
 
 
 class ConnectionSheet(QDialog):
@@ -1085,7 +1106,7 @@ class Window(QWidget):
             b.setChecked(k == key)
         self.title.setText(MODES[key])
         self.pages.setCurrentWidget(self.views[key])
-        self.hub.music_visible(key == 'music')
+        self.hub.music_visible(key == 'music' and not self.music.remote)
 
     def navigate(self, key):
         self.select(key)
@@ -1104,6 +1125,7 @@ class Window(QWidget):
     def device(self, data):
         self.state = data
         ready = bool(data) and self.hub.connected
+        self.music.device(data if ready else {})
         self.photo.device(data if ready else {})
         self.focus.device(data.get('focus') if ready else None)
         self.badges['focus'].setText(self.focus.badge())
@@ -1204,7 +1226,7 @@ class Window(QWidget):
                 self.clock.weather_status(data)
             elif key == 'forecast':
                 self.clock.show_forecast(data)
-            elif key == 'music_status':
+            elif key == 'music_status' and not self.music.remote:
                 self.music.status.setText(data)
         if self.focus.status == 'running':
             self.focus.tick()

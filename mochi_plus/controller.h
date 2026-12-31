@@ -119,7 +119,7 @@ details[open] summary svg{transform:rotate(180deg)}
 <p id="limits"></p><button id="saveTime">保存时长</button>
 </form></details>
 </div>
-<div id="music" hidden><div id="spectrum" aria-hidden="true"></div><span class="dot" id="pulse" role="status">等待桌面助手</span></div>
+<div id="music" hidden><div id="spectrum" aria-hidden="true"></div><span class="dot" id="pulse" role="status">等待音源</span></div>
 </section>
 <p id="pair" hidden>屏幕正在显示配对信息。点上方任一页面即可切换。</p>
 <h2>显示设置</h2>
@@ -131,9 +131,9 @@ details[open] summary svg{transform:rotate(180deg)}
 </section>
 <p id="feedback" role="status"></p>
 <h2>连接与数据</h2>
-<section><div class="row"><span data-icon="usb"></span><span class="fill">电脑助手</span><span class="end dot" id="link">等待连接</span></div>
+<section><div class="row"><span data-icon="usb"></span><span class="fill">Windows 助手</span><span class="end dot" id="link">等待连接</span></div>
 <div class="row"><span data-icon="bt"></span><span class="fill">小屏蓝牙</span><span id="ble" class="end">—</span></div>
-<div id="soundSource" class="row" hidden><span data-icon="wave"></span><span class="fill">声音来源</span><span class="end">电脑默认播放设备</span></div>
+<div id="soundSource" class="row" hidden><span data-icon="wave"></span><span class="fill">声音来源</span><span id="sourceName" class="end">等待连接</span></div>
 <div id="weatherRow" class="row"><span data-icon="cloud"></span><span class="fill">天气</span><span class="end" id="weather">暂无数据</span></div></section>
 <p id="note">通过蓝牙或 USB 连接桌面助手，即可同步天气。</p>
 </main><script>
@@ -366,10 +366,11 @@ function render(s){
  $('clock').hidden=s.mode!=='clock';$('pair').hidden=!s.pair;
  $('music').hidden=!music;$('soundSource').hidden=!music;$('weatherRow').hidden=s.mode!=='clock';$('preview').classList.toggle('sound',music);
  if(music){
-   const playing=s.online&&s.audio&&s.playing;
+   const playing=s.audio&&s.playing;
+   $('sourceName').textContent=s.live?'Mochi 应用':s.online?'电脑默认播放设备':'等待连接';
    $('spectrum').classList.toggle('live',!!playing);
    $('pulse').classList.toggle('live',!!playing);
-   $('pulse').textContent=!s.online?'等待桌面助手':!s.audio?'等待电脑音频连接':playing?'正在跟随电脑声音':'等待电脑播放声音';
+   $('pulse').textContent=playing?'正在跟随声音':s.audio?'等待声音':s.live||s.online?'等待频谱数据':'等待音源';
  }
  if(!editing){$('brightness').value=s.brightness;level(s.brightness)}if(s.brightness>0)lastLight=s.brightness;
  $('light').setAttribute('aria-pressed',String(s.brightness>0));$('light').setAttribute('aria-label',s.brightness?'关闭背光':'打开背光');
@@ -384,7 +385,7 @@ function render(s){
  $('note').textContent=face?'轻点切换表情。小屏会循环播放当前表情，无需连接电脑。':
   photo?'小屏可保存一张图片。手机仅将处理后的图片传给小屏，刷新网页后需要重新选图才能预览。':
   timer?'切换页面或断开连接，计时都会继续。每个阶段结束后，轻点开始进入下一阶段。重置会清零轮数。':
-  music?(s.online?'小屏实时显示 16 段频谱，左侧是低音，右侧是高音。手机仅显示示意图，无需麦克风。':connect+'，再用电脑播放音乐。'):
+  music?(s.live||s.audio?'小屏实时显示 16 段频谱，左侧是低音，右侧是高音。网页仅显示示意图和播放状态。':'在手机或 Mac 的 Mochi 应用中启动音乐律动，或连接 Windows 助手播放音乐。网页仅显示状态。'):
   !s.online?connect+'以同步天气。':!has?'在桌面助手中设置天气位置，并确认电脑可以联网。':'天气由桌面助手同步，时间可用手机校准。';
 }
 async function refresh(){render(await api('state'))}

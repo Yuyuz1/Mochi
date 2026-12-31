@@ -77,6 +77,7 @@ private struct Dashboard: View {
             Divider()
             content
         }.onDisappear { model.disconnect() }
+        .onChange(of: phase) { phase in if phase == .background { model.stopMusic() } }
         #else
         VStack(spacing: 0) {
             HStack { brand; Spacer(); connection }
@@ -279,7 +280,7 @@ private struct SettingsView: View {
             )) {
                 ForEach(Home.allCases, id: \.self) { home in Text(home.title).tag(home) }
             }.labelsHidden().pickerStyle(.segmented)
-            Button { hotspot = true } label: {
+            Button { model.stopMusic(); hotspot = true } label: {
                 Label("Wi-Fi 热点密码", systemImage: "wifi").frame(maxWidth: .infinity)
             }.buttonStyle(.bordered)
         }

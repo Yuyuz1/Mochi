@@ -412,6 +412,26 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         hub.set('device', {})
         self.assertFalse(hub.device_music)
 
+    async def test_live_audio_yields_windows_bands_but_keeps_sync(self):
+        for ble in (False, True):
+            hub = mochi.Hub(None)
+            hub.music_visible(True)
+            hub.music.latest = (time.monotonic(), (55,) * 16)
+            mochi.parse_message(hub, state(mode='music', live='00ab1234'))
+            self.assertFalse(hub.device_music)
+            link = SessionLink(hub, [state(mode='music', live='')], wireless=ble)
+            await hub.session(link, hub.revision)
+            self.assertTrue(hub.device_music)
+            self.assertTrue(any(c.startswith('SYNC ') for c in link.output))
+            self.assertEqual([c for c in link.output if c.startswith('BANDS ')], ['BANDS ' + 16*'37'])
+            self.assertGreater(link.output.index('BANDS ' + 16*'37'), link.output.index('INFO'))
+
+    def test_malformed_audio_owner(self):
+        hub = mochi.Hub(None)
+        for value in (None, 3, True, [], 'a', '12g45678', 'ABCDEF12', '0' * 9):
+            self.assertEqual(mochi.parse_message(hub, state(mode='music', live=value)), '')
+        self.assertTrue(hub.notices.empty())
+
     async def test_fast_onset_and_pause(self):
         hub = mochi.Hub(None)
         mochi.parse_message(hub, state(mode='music'))

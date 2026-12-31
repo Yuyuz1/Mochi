@@ -220,6 +220,98 @@ public final class ProtocolTest {
         System.out.println("PASS hotspot BLE-only guard, legacy firmware, password limits, PAIR, exact replies and no retries");
     }
 
+    static void spectrum() throws Exception {
+        for (int rate : new int[]{44100, 48000}) {
+            for (int channels : new int[]{1, 2}) {
+                for (int band = 0; band < 16; band++) {
+                    Spectrum meter = new Spectrum(rate, channels, channels == 1);
+                    double frequency = 50 * Math.pow(13500.0 / 50, band / 15.0);
+                    short[] samples = new short[channels * (rate / 5)];
+                    for (int i = 0; i < samples.length; i += channels) {
+                        short value = (short) (6400 * Math.sin(2 * Math.PI * frequency * i / (rate * channels)));
+                        samples[i] = value;
+                        if (channels == 2) samples[i + 1] = (short) -value;
+                    }
+                    meter.consume(samples, samples.length);
+                    byte[] levels = meter.levels();
+                    Spectrum chunked = new Spectrum(rate, channels, channels == 1);
+                    for (int p = 0; p < samples.length; p += 137 * channels) {
+                        short[] chunk = Arrays.copyOfRange(samples, p, Math.min(samples.length, p + 137 * channels));
+                        chunked.consume(chunk, chunk.length);
+                    }
+                    assert Arrays.equals(levels, chunked.levels());
+                    assert (levels[band] & 255) > 200;
+                    for (int i = 0; i < 16; i++)
+                        assert i == band || (levels[band] & 255) > (levels[i] & 255);
+                    Arrays.fill(samples, (short) 0);
+                    for (int n = 0; n < 3; n++) meter.consume(samples, samples.length);
+                    assert Arrays.equals(meter.levels(), new byte[16]);
+                }
+            }
+        }
+        Spectrum mic = new Spectrum(44100, 1, true);
+        short[] noise = new short[4410];
+        for (int i = 0; i < noise.length; i++) noise[i] = (short) (i * 13 % 17 - 8);
+        mic.consume(noise, noise.length);
+        assert Arrays.equals(mic.levels(), new byte[16]);
+        rejects(IllegalArgumentException.class, () -> new Spectrum(44100, 2, false).consume(noise, 3));
+        System.out.println("PASS 64 tones, all 16 bands, mono and opposite-phase stereo, noise gate and silence");
+    }
+
+    static void live(Panel wifi, JSONObject initial) throws Exception {
+        String id = "feed37a2", other = "ae395fe1";
+        byte[] beat = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, -128, -1};
+        JSONObject state = new JSONObject(initial.toString());
+        state.remove("live");
+        List<String> writes = new ArrayList<>();
+        String[] response = {"LIVE OK"};
+        Panel link = new Panel((command, expected) -> {
+            if ("INFO".equals(command)) return "STATE " + state;
+            assert command.endsWith(" START") ? "LIVE ".equals(expected) : expected == null;
+            writes.add(roundTrip(command, 23));
+            return expected == null ? null : response[0];
+        });
+        assert link.state().live == null;
+        rejects(Panel.Rejected.class, () -> link.startLive(id));
+        assert writes.isEmpty();
+        for (Object invalid : new Object[]{JSONObject.NULL, false, 10101010, "BADCAFFE", "aa", "aaaaaaaa1"}) {
+            state.put("live", invalid);
+            rejects(JSONException.class, link::state);
+        }
+        state.put("live", "");
+        assert link.state().live.isEmpty();
+        rejects(IllegalArgumentException.class, () -> link.startLive("START"));
+        rejects(IllegalArgumentException.class, () -> link.levels(id, new byte[15]));
+        link.startLive(id);
+        link.levels(id, beat);
+        link.stopLive(id);
+        assert writes.equals(Arrays.asList("LIVE feed37a2 START",
+                "LIVE feed37a2 000102030405060708090a0b0c0d80ff", "LIVE feed37a2 STOP"));
+        response[0] = "LIVE ERROR";
+        rejects(Panel.Rejected.class, () -> link.startLive(id));
+        response[0] = "LIVE OK extra";
+        rejects(IOException.class, () -> link.startLive(id));
+        assert writes.size() == 5;
+        assert wifi.state().live.isEmpty();
+        rejects(Panel.Rejected.class, () -> wifi.levels(id, beat));
+        wifi.startLive(id);
+        assert id.equals(wifi.state().live) && wifi.state().mode == 4;
+        rejects(Panel.Rejected.class, () -> wifi.startLive(other));
+        rejects(Panel.Rejected.class, () -> wifi.stopLive(other));
+        wifi.levels(id, new byte[16]);
+        Panel.State silent = wifi.state();
+        assert silent.audio && !silent.playing;
+        wifi.levels(id, beat);
+        assert wifi.state().playing;
+        wifi.stopLive(id);
+        assert wifi.state().live.isEmpty();
+        wifi.startLive(other);
+        wifi.mode(0);
+        assert wifi.state().live.isEmpty();
+        rejects(Panel.Rejected.class, () -> wifi.levels(other, beat));
+        System.out.println("PASS BLE/Wi-Fi LIVE negotiation, exact payloads, ownership, legacy and manual stop");
+    }
+
     static void wifi(Panel link, byte[] image) throws Exception {
         assert link.state().mode == 0;
         for (int i = 0; i < 5; i++) {
@@ -277,6 +369,7 @@ public final class ProtocolTest {
     public static void main(String[] args) throws Exception {
         if (!ProtocolTest.class.desiredAssertionStatus()) throw new AssertionError("Run with -ea");
         frames();
+        spectrum();
         String address = "http://127.0.0.1:" + Integer.parseInt(args[0]);
         Panel wifi = new Panel((Panel.Connection) url -> {
             assert "192.168.4.1".equals(url.getHost()) && url.getPath().startsWith("/api/");
@@ -292,6 +385,7 @@ public final class ProtocolTest {
             data = buffer.toByteArray();
         }
         JSONObject state = new JSONObject(new String(data, StandardCharsets.UTF_8));
+        live(wifi, state);
         ble(state, image);
         hotspot(state);
         rejects(JSONException.class, () -> new Panel.State(new JSONObject(state.toString()).put("home", "music")));

@@ -82,7 +82,9 @@ def read_client(path, platform):
             if not required.issubset(entries) or data[archive.start_dir-16:archive.start_dir] != b'APK Sig Block 42':
                 raise ValueError('Missing Android payload or signing block')
             manifest = archive.read('AndroidManifest.xml')
-            if any(value.encode('utf-16le') not in manifest for value in ('com.yuyuz1.mochi', VERSION)):
+            if any(value.encode('utf-16le') not in manifest for value in (
+                    'com.yuyuz1.mochi', VERSION, 'android.permission.RECORD_AUDIO',
+                    'android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION')):
                 raise ValueError('Android manifest identity or version mismatch')
             notice = 'assets/LICENSE.txt'
         else:
@@ -95,6 +97,9 @@ def read_client(path, platform):
             expected = 'macosx' if mac else 'iphonesimulator'
             if (info.get('CFBundleIdentifier') != 'com.yuyuz1.mochi' or
                     info.get('CFBundleShortVersionString') != VERSION or
+                    not all(info.get(key) for key in ('NSMicrophoneUsageDescription',
+                                                      'NSLocalNetworkUsageDescription',
+                                                      'NSBluetoothAlwaysUsageDescription')) or
                     info.get('DTPlatformName') != expected or
                     info.get('CFBundleExecutable') != 'Mochi' or
                     not archive.getinfo(executable).external_attr >> 16 & 0o111):
@@ -166,6 +171,7 @@ def main():
 4. 开机页可选时钟、Mochi 或图片。番茄钟和音乐律动都需手动开启。
 5. 更新时关闭助手，替换 Mochi.exe，保留原目录中的 settings.local.json。
 6. 新板热点默认密码为 88888888。请通过 USB 或蓝牙连接，在左侧点「改密码」及时更换。修改后需要用新密码重新加入热点。
+7. 手机或 Mac 使用 v1.1.2 及以上固件可独立发送频谱。期间 Windows 暂停分析声音，仍可同步天气。请在发送端停止律动以切回电脑。
 """, notices, args.exe.stat().st_mtime)
     firmware = add_package(dest, 'ESP32-C3-4MB', images, """
 仅适用于 ESP32-C3 SuperMini 4 MB 与 ST7789 240 × 240 SPI 屏幕。接线见 Mochi-wiring.svg。
@@ -177,6 +183,9 @@ def main():
 
 新板 Wi-Fi 热点初始密码为 88888888。请及时通过 USB 或已配对的蓝牙在助手内修改。
 只升级应用分区会保留已有的有效密码。可通过助手让小屏显示当前密码。
+
+手机独立律动需要 v1.1.2 或更高版本的原生助手和固件。通过蓝牙或热点连接，
+进入「音乐律动」选择音源并开始。内置网页仅显示状态，不能采集声音。
 
 请先核对芯片、Flash 容量、分区和串口。详细步骤和命令见下方安装说明。
 """, {**notices, 'Mochi-wiring.svg': (ROOT / 'previews/Mochi-wiring.svg').read_bytes()},

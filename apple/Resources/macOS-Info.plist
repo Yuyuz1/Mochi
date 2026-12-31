@@ -21,9 +21,11 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>通过蓝牙搜索并连接你选择的 Mochi 小屏，用于控制小屏、校时、上传所选图片或更改热点密码。</string>
+	<string>通过蓝牙搜索并连接你选择的 Mochi 小屏，用于控制小屏、校时、上传所选图片、发送音乐频谱或更改热点密码。</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>连接 Mochi 小屏热点，用于校时、切换表情、上传所选图片和控制计时。</string>
+	<string>连接 Mochi 小屏热点，用于校时、切换表情、上传所选图片、发送音乐频谱和控制计时。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>仅在你启动麦克风律动时分析周围的音乐，只向小屏发送 16 段频谱强度，不保存录音。</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSExceptionDomains</key>

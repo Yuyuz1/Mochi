@@ -9,6 +9,7 @@ uint16_t band[240*6], palette[256];
 #include "clock_face.h"
 #include "robot_face.h"
 #include "music_face.h"
+#include "live_audio.h"
 #include "focus_timer.h"
 #include "focus_face.h"
 #include "photo_store.h"
@@ -35,18 +36,24 @@ bool validMode(const String &v){return validHome(v) || v=="focus" || v=="music";
 bool assistantOnline(){return linked && millis()-lastSync<8500UL;}
 bool hasWeather(){return forecast && millis()-lastWeather<3600000UL;}
 bool showingPair(){return pairing || (mode=="clock" && !timeValid && !focusNotice);}
+static_assert(LiveAudio::bands==MusicFace::count,"Live spectrum width must match the display");
+LiveAudio liveAudio;
 uint8_t audioLevels[MusicFace::count]={};
 bool audioSeen=false, audioPending=false, musicMoving=false;
 uint32_t lastAudio=0, lastSound=0, lastMusicFrame=0, musicFrames=0;
-bool audioOnline(){return mode=="music" && audioSeen && millis()-lastAudio<650UL && assistantOnline();}
+bool audioOnline(){return mode=="music" && audioSeen && millis()-lastAudio<650UL && (liveAudio.active() || assistantOnline());}
 bool playing(){return audioOnline() && musicMoving && millis()-lastSound<450UL;}
 void clearAudio(){
   audioSeen=audioPending=musicMoving=false;
   memset(audioLevels,0,sizeof audioLevels);
   resetMusicFace();
+  dirty=true;
+}
+void clearDesktopAudio(){
+  if(mode=="music" && !liveAudio.active())clearAudio();
 }
 void audioSample(const uint8_t *levels){
-  if(mode!="music" || !assistantOnline())return;
+  if(mode!="music" || (!liveAudio.active() && !assistantOnline()))return;
   lastAudio=millis();
   audioSeen=true;
   // Keep the strongest transient in each band between screen refreshes.
@@ -60,6 +67,7 @@ void audioSample(const uint8_t *levels){
 }
 void setPage(const String &v){
   if(!validMode(v))return;
+  if(v!="music")liveAudio.reset();
   if(mode!=v){clearAudio();if(v=="face")faceStart=millis();}
   mode=v;
   focusNotice=false;

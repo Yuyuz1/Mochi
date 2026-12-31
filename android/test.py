@@ -35,7 +35,8 @@ def main():
     sources = HERE / 'src/com/yuyuz1/mochi'
     with tempfile.TemporaryDirectory(dir=WORK) as out, make_server(0) as server:
         subprocess.run([jdk('javac'), '--release', '8', '-encoding', 'UTF-8', '-cp', jar, '-d', out,
-                        sources / 'Panel.java', sources / 'Frames.java', HERE / 'tests/ProtocolTest.java'],
+                        sources / 'Panel.java', sources / 'Frames.java', sources / 'Spectrum.java',
+                        HERE / 'tests/ProtocolTest.java'],
                        check=True)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()

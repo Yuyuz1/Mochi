@@ -1,6 +1,6 @@
 # Mochi 构建与更新
 
-v1.1.1 的固件和四个平台的助手可以独立构建。以下命令均在仓库根目录运行，Apple 构建使用 Mac 终端，其余示例使用 Windows PowerShell。构建脚本不会打开串口或自动烧录。只想安装成品时，请查看[下载与升级说明](README.md)。
+v1.1.2 的固件和四个平台的助手可以独立构建。以下命令均在仓库根目录运行，Apple 构建使用 Mac 终端，其余示例使用 Windows PowerShell。构建脚本不会打开串口或自动烧录。只想安装成品时，请查看[下载与升级说明](README.md)。
 
 ## 1. 从源码构建固件
 
@@ -75,9 +75,9 @@ python -B -X utf8 android/test.py
 python -B -X utf8 android/build.py
 ```
 
-第一条命令只需 Python 和 JDK。它用模拟蓝牙和本机 HTTP 服务验证控制指令、分片、传图与取消。首次运行会下载并核对 `org.json:json:20240303`，已有该文件时可加 `--json-jar .build/android-v11/json.jar` 离线测试。独立工具链的构建方法见 [Android 构建说明](android/README.md#从源码构建)。
+第一条命令只需 Python 和 JDK。它用模拟蓝牙和本机 HTTP 服务验证控制指令、分片、传图、取消和手机律动，并用内存中的合成信号检查分频、静音和立体声。首次运行会下载并核对 `org.json:json:20240303`，已有该文件时可加 `--json-jar .build/android-v11/json.jar` 离线测试。独立工具链的构建方法见 [Android 构建说明](android/README.md#从源码构建)。
 
-第二条命令编译、签名并检查 APK，输出 `.build/android-v11/dist/Mochi-v1.1.1-Android.apk`，支持 Android 9 及以上版本。首次构建会生成本地测试签名。要让后续版本可以覆盖安装，请单独备份 `.build/android-v11/keys/` 中的密钥和密码，切勿提交或随包发布。
+第二条命令编译、签名并检查 APK，输出 `.build/android-v11/dist/Mochi-v1.1.2-Android.apk`，支持 Android 9 及以上版本。首次构建会生成本地测试签名。要让后续版本可以覆盖安装，请单独备份 `.build/android-v11/keys/` 中的密钥和密码，切勿提交或随包发布。
 
 ## 4. 构建 macOS 和 iOS 模拟器助手
 
@@ -87,18 +87,18 @@ python -B -X utf8 android/build.py
 bash apple/build.sh
 ```
 
-脚本先运行 Swift 协议测试和本机 HTTP 测试，再构建 [Xcode 工程](apple/Mochi.xcodeproj)中的两个方案，检查版本、Mac 架构与临时签名，并将压缩包写入 `.build/apple-v11/dist/`。
+脚本先运行 Swift 协议、频谱分析和本机 HTTP 测试，再构建 [Xcode 工程](apple/Mochi.xcodeproj)中的两个方案，检查版本、Mac 架构与临时签名，并将压缩包写入 `.build/apple-v11/dist/`。
 
 | 方案 | 产物 | 运行范围 |
 | --- | --- | --- |
-| `Mochi-macOS` | `Mochi-v1.1.1-macOS.zip` | macOS 13 及以上，含 arm64 和 x86_64。采用临时签名，未经 Apple 公证 |
-| `Mochi-iOS` | `Mochi-v1.1.1-iOS-Simulator.zip` | Mac 上的 iOS 16 及以上模拟器。无法安装到 iPhone 或 iPad |
+| `Mochi-macOS` | `Mochi-v1.1.2-macOS.zip` | macOS 13 及以上，含 arm64 和 x86_64。采用临时签名，未经 Apple 公证 |
+| `Mochi-iOS` | `Mochi-v1.1.2-iOS-Simulator.zip` | Mac 上的 iOS 16 及以上模拟器。无法安装到 iPhone 或 iPad |
 
 在 iPhone 或 iPad 上验证蓝牙时，请按 [Apple 真机运行说明](apple/README.md#从源码构建)用自己的开发团队签名并运行。请勿把个人签名材料提交到仓库。
 
 也可在 GitHub Actions 运行 [Apple 工作流](.github/workflows/apple.yml)。构建成功后，下载对应提交的 `Mochi-Apple` 构建产物，提取其中的两份 ZIP 到上述目录，保留 ZIP 原样。[Companion protocols 工作流](.github/workflows/protocols.yml)在 Linux 上分别测试 Swift 和 Java 的通信协议，不生成应用安装包。
 
-如果其他平台已发布，可用 GitHub CLI 从版本标签补发 Apple 包。维护者执行 `gh workflow run apple.yml --ref v1.1.1 -f attach_to_release=true` 后，工作流会核对版本、目标提交与正式发布状态，上传两份 ZIP 和独立的 `SHA256SUMS-Apple.txt`，再回读校验。已有同名附件不会被覆盖。普通推送、拉取请求和默认的手动构建都不会上传到发布页。
+如果其他平台已发布，可用 GitHub CLI 从版本标签补发 Apple 包。维护者执行 `gh workflow run apple.yml --ref v1.1.2 -f attach_to_release=true` 后，工作流会核对版本、目标提交与正式发布状态，上传两份 ZIP 和独立的 `SHA256SUMS-Apple.txt`，再回读校验。已有同名附件不会被覆盖。普通推送、拉取请求和默认的手动构建都不会上传到发布页。
 
 ## 5. 验证与设备更新
 
@@ -108,6 +108,30 @@ bash apple/build.sh
 4. 分别测试主动断开、意外掉线和重启助手。小屏空闲时应恢复广播，助手应等待用户重新搜索并选择设备。换设备前先在原助手断开蓝牙。Windows 可用 USB 持续同步天气和音乐频谱，同时让手机或 Mac 通过蓝牙控制小屏。
 5. 在 Android、iOS 和 macOS 上另测 Wi-Fi。先加入 `Mochi-XXXX` 热点，再点「连接热点」。检查五个页面、亮度、校时、图片传输和番茄钟。开机选项应只有时钟、Mochi 和图片。切换到其他页面时，正在运行的番茄钟应继续倒计时。
 6. 在各端检查[修改热点密码](使用说明.md#修改热点密码)。通过 USB 或已认证的蓝牙保存并确认，重启后再提交相同密码。检查小屏保留密码且不会重复写入。旧固件应提示升级。测试时请勿使用个人密码。
+7. 给小屏单独供电，分别用蓝牙和热点连接手机。在「音乐律动」试用允许采集的 Android 播放器、麦克风外放和 Apple 助手的本地文件播放。验证拒绝授权、静音、来电中断、切页、后台与断线。再让 Windows 通过 USB 同步天气，确认手机律动期间电脑不抢占频谱，停止后能切回 Windows。
+
+### 手机音乐律动协议测试
+
+沿用 `MOCHI 4`。状态字段 `live` 缺失表示固件不支持独立律动，助手不应请求录音权限。空字符串表示没有移动音源，其他值是当前发送端生成的 8 位小写十六进制会话编号。编号用于区分不同次播放，公开可读，不承担身份验证。原有 `online`、`usb`、`ble` 表示 Windows 同步状态，`audio` 和 `playing` 则反映当前音源。
+
+通过已配对的蓝牙发送下表中的一行命令，或使用热点的 `POST /api/live` 接口。HTTP 正文为 `text/plain`，只含该命令，无换行。成功时返回 HTTP 200 和 `{"ok":true}`，拒绝时返回 HTTP 400 和 `{"ok":false}`。
+
+| 命令 | 含义 | 蓝牙应用层应答 |
+| --- | --- | --- |
+| `LIVE <id> START` | 手动取得空闲音源并切换到音乐页。同一来源、同一编号可重复确认 | `LIVE OK` 或 `LIVE ERROR` |
+| `LIVE <id> <hex>` | 从低到高 16 个频段，强度为 0–255，共 32 个小写十六进制字符 | 无 |
+| `LIVE <id> STOP` | 释放本次音源，停留在音乐页 | 无 |
+
+会话绑定蓝牙连接或热点客户端 IP。小屏拒绝其他移动音源抢占，忽略电脑的 `BANDS`，同时继续处理校时和天气。连续 2.5 秒无有效帧、切换到其他画面或发送端蓝牙断开后释放。静音时也要继续发零值帧。客户端仅保留最新帧，并轮询状态确认编号，发现会话结束后停止采集。
+
+以下测试不需要实物或麦克风。Windows 若缺 MinGW 运行库，可使用 [host_compiler.py](tools/host_compiler.py) 提供的编译参数。
+
+```powershell
+New-Item -Path .build -ItemType Directory -Force | Out-Null
+g++ -std=c++11 -Wall -Wextra -Werror tools/test_live.cpp -o .build/test_live.exe
+& .\.build\test_live.exe
+python -B -X utf8 tools/test_live.py
+```
 
 ### 热点协议测试
 
@@ -137,6 +161,6 @@ Windows 与固件是必需输入。若已在其他目录完成构建，可用 `-
 python -B -X utf8 tools/package_release.py
 ```
 
-脚本会核对固件校验值和合并镜像中的应用区，为 Windows 和固件分别生成带使用提示、许可和内部校验文件的 ZIP。Android APK 和 Apple ZIP 通过内容与版本检查后原样复制。输出目录为 `.build/releases/v1.1.1/`。若缩减打包平台，请先将上次多出的产物移到其他目录，否则脚本会停止并提示检查目录。
+脚本会核对固件校验值和合并镜像中的应用区，为 Windows 和固件分别生成带使用提示、许可和内部校验文件的 ZIP。Android APK 和 Apple ZIP 通过内容与版本检查后原样复制。输出目录为 `.build/releases/v1.1.2/`。若缩减打包平台，请先将上次多出的产物移到其他目录，否则脚本会停止并提示检查目录。
 
 发布前按输出目录的 `SHA256SUMS.txt` 逐项核对下载包。完整发行应有四份 ZIP、一份 APK 和这份校验文件。检查包内清单、许可和构建路径，确保不含个人设置、设备标识、用户照片、签名私钥或本机备份。将通过测试的源码提交到 `main`，用对应的 `v<版本号>` 标签创建 Release，附上本次校验清单及其中列出的文件。

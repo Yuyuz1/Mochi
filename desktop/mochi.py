@@ -60,6 +60,10 @@ def sync_packet():
 
 def valid_extras(state):
     focus = state.get('focus')
+    live = state.get('live', '')
+    if (not isinstance(live, str) or live and
+            (len(live) != 8 or any(c not in '0123456789abcdef' for c in live))):
+        return False
     if (state.get('version') != 4 or type(state.get('photo')) is not bool
             or not isinstance(state.get('photoId'), str) or not isinstance(focus, dict)):
         return False
@@ -199,7 +203,8 @@ class Hub:
             self.notices.put(('connection_event', (self.event_revision, key, value)))
             return
         if key == 'device':
-            self.device_music = value.get('mode') == 'music' and value.get('bands') == BAND_COUNT
+            self.device_music = (value.get('mode') == 'music' and value.get('bands') == BAND_COUNT
+                                 and not value.get('live'))
             self.focus_running = value.get('focus', {}).get('status') == 'running'
             self.hotspot_available = value.get('apKey') is True
         self.notices.put((key, value))

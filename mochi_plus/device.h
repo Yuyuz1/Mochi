@@ -41,6 +41,7 @@ const char *changeHotspot(const char *hex){
 
 const char *flag(bool b){return b?"true":"false";}
 String deviceState(){
+  if(liveAudio.expire(millis()))clearAudio();
   const bool live=assistantOnline(), wx=hasWeather();
   char json[624];
   const char *phase=focusTimer.onBreak?(focusTimer.isLongBreak?"long":"short"):"work";
@@ -49,14 +50,14 @@ String deviceState(){
     "{\"version\":4,\"mode\":\"%s\",\"home\":\"%s\",\"brightness\":%u,\"face\":%u,\"faceFrames\":%lu,"
     "\"online\":%s,\"usb\":%s,\"ble\":%s,\"bt\":%s,\"time\":%s,"
     "\"weather\":%s,\"city\":%s,\"temp10\":%d,\"code\":%d,"
-    "\"music\":true,\"bands\":%d,\"audio\":%s,\"playing\":%s,\"frames\":%lu,"
+    "\"music\":true,\"bands\":%d,\"audio\":%s,\"playing\":%s,\"frames\":%lu,\"live\":\"%s\","
     "\"pair\":%s,\"ap\":%s,\"apKey\":true,\"heap\":%u,\"up\":%lu,\"stations\":%d,"
     "\"photo\":%s,\"photoId\":\"%s\",\"storage\":%s,"
     "\"focus\":{\"phase\":\"%s\",\"status\":\"%s\",\"left\":%lu,\"rounds\":%u,\"times\":[%u,%u,%u]}}",
     mode.c_str(),homePage.c_str(),brightness,mood,(unsigned long)faceFrames,
     flag(live),flag(live && !radioLink),flag(live && radioLink),flag(Radio::ready),flag(timeValid),
     flag(wx),flag(wx && Lake::cityRight>=Lake::cityLeft),wx?temp10:0,wx?weatherCode:0,
-    MusicFace::count,flag(audioOnline()),flag(playing()),(unsigned long)musicFrames,
+    MusicFace::count,flag(audioOnline()),flag(playing()),(unsigned long)musicFrames,liveAudio.id(),
     flag(showingPair()),flag(apOK),
     ESP.getFreeHeap(),(unsigned long)(millis()/1000),WiFi.softAPgetStationNum(),
     flag(PhotoStore::saved),PhotoStore::id,flag(PhotoStore::ready),
@@ -118,6 +119,34 @@ void photoWeb(){
   if(ok && (cmd=="PHOTO END" || cmd=="PHOTO CLEAR") && assistantOnline())sendState(radioLink);
   respond(ok);
 }
+bool liveCommand(const String &cmd,uint32_t peer){
+  LiveAudio::Levels levels;
+  const bool previous=liveAudio.active();
+  const auto result=liveAudio.receive(cmd.c_str(),cmd.length(),peer,millis(),levels);
+  if(result==LiveAudio::Started){
+    if(mode=="music")clearAudio(); // discard any desktop samples
+    setPage("music");
+  }else if(result==LiveAudio::Frame)audioSample(levels);
+  else if(previous && !liveAudio.active())clearAudio(); // STOP or an expired frame
+  // Keep the existing Windows link informed without sending an unsolicited
+  // STATE to the BLE peer that is waiting for its LIVE acknowledgement.
+  if((result==LiveAudio::Started || result==LiveAudio::Stopped) &&
+     assistantOnline() && (!radioLink || peer!=LiveAudio::bluetooth))sendState(radioLink);
+  return result!=LiveAudio::Rejected;
+}
+void liveWeb(){
+  String type=web.header("Content-Type");
+  int separator=type.indexOf(';');
+  if(separator>=0)type.remove(separator);
+  type.trim();
+  const String cmd=web.arg("plain");
+  const uint32_t peer=web.client().remoteIP();
+  // WebServer also exposes URL and form parameters under arg(). Require
+  // the one raw body, with neither a query parameter nor an embedded NUL.
+  respond(type.equalsIgnoreCase("text/plain") && web.args()==1 &&
+          web.clientContentLength()==(int)cmd.length() &&
+          peer!=LiveAudio::bluetooth && liveCommand(cmd,peer));
+}
 void settings(){
   if(!web.args() || web.args()>4 || (web.hasArg("face") && web.hasArg("mode") && web.arg("mode")!="face")){respond(false);return;}
   for(int i=0;i<web.args();i++){
@@ -135,6 +164,8 @@ void settings(){
   respond(true);
 }
 void webSetup(){
+  const char *headers[]={"Content-Type"};
+  web.collectHeaders(headers,1);
   web.on("/",HTTP_GET,[]{web.sendHeader("Cache-Control","no-store");web.send_P(200,"text/html; charset=utf-8",INDEX_HTML);});
   web.on("/api/state",HTTP_GET,[]{web.sendHeader("Cache-Control","no-store");web.send(200,"application/json",deviceState());});
   web.on("/api/time",HTTP_GET,[]{
@@ -145,6 +176,7 @@ void webSetup(){
   web.on("/api/set",HTTP_GET,settings);
   web.on("/api/focus",HTTP_GET,focusWeb);
   web.on("/api/photo",HTTP_POST,photoWeb);
+  web.on("/api/live",HTTP_POST,liveWeb);
   web.onNotFound([]{web.send(404,"text/plain","Not found");});
   web.begin();
 }
@@ -168,8 +200,12 @@ void command(const String &cmd,bool wireless){
   else if(cmd.startsWith("HOME "))setHome(cmd.substring(5));
   else if(cmd.startsWith("BRIGHT ") && numeric(cmd.substring(7),0,100))setLamp(cmd.substring(7).toInt());
   else if(cmd=="PAIR"){pairing=true;pairStart=millis();dirty=true;}
+  else if(wireless && cmd.startsWith("LIVE ")){
+    const bool ok=liveCommand(cmd,LiveAudio::bluetooth);
+    if(cmd.endsWith(" START"))replyTo(true,ok?"LIVE OK":"LIVE ERROR");
+  }
   else if(cmd.startsWith("BANDS ")){
-    if(wireless!=radioLink || cmd.length()!=6+2*MusicFace::count)return;
+    if(liveAudio.active() || wireless!=radioLink || cmd.length()!=6+2*MusicFace::count)return;
     uint8_t levels[MusicFace::count];
     for(int i=0;i<MusicFace::count;++i){
       int hi=Lake::nibble(cmd[6+2*i]),lo=Lake::nibble(cmd[7+2*i]);
@@ -188,7 +224,7 @@ void command(const String &cmd,bool wireless){
   }else if(cmd.startsWith("SYNC ")){
     long epoch;int z;char extra;
     if(sscanf(cmd.c_str(),"SYNC %ld %d %c",&epoch,&z,&extra)!=2 || z< -720 || z>840 || epoch<1609459200L)return;
-    if((!assistantOnline() || radioLink!=wireless) && mode=="music"){clearAudio();dirty=true;}
+    if(!assistantOnline() || radioLink!=wireless)clearDesktopAudio();
     linked=true;radioLink=wireless;lastSync=millis();
     setClock(epoch,z);
   }else if(cmd=="WEATHER OFF"){
@@ -252,6 +288,7 @@ void deviceSetup(){
 }
 void deviceLoop(){
   const uint32_t now=millis();
+  if(liveAudio.expire(now))clearAudio();
   if(focusTimer.tick(now)){
     focusNotice=mode!="focus";
     focusAlert=now;
@@ -264,7 +301,7 @@ void deviceLoop(){
   if(pairing && millis()-pairStart>=15000UL){pairing=false;dirty=true;}
   if(linked && !assistantOnline()){
     linked=false;
-    if(mode=="music"){clearAudio();dirty=true;}
+    clearDesktopAudio();
   }
   if(audioSeen && millis()-lastAudio>=650UL)audioSeen=false;
   if(forecast && !hasWeather()){forecast=false;if(mode=="clock")dirty=true;}

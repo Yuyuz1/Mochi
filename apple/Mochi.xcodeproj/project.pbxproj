@@ -40,6 +40,10 @@
 		A1994645C00C480D3DD2545E /* mood5.png for iOS */ = { isa = PBXBuildFile; fileRef = 72900756F3F1FD9A8346937E /* mood5.png */; };
 		1685DAFBF3DFDA0191577D46 /* LICENSE.txt for iOS */ = { isa = PBXBuildFile; fileRef = C8EE53BC0D887D014A1DC366 /* LICENSE.txt */; };
 		2F8385406923696105B49A67 /* iOS.xcassets for iOS */ = { isa = PBXBuildFile; fileRef = 9AE90CF675DDE5484B2DE3DB /* iOS.xcassets */; };
+		729A049253DC469685A22DC6 /* MusicSource.swift for macOS */ = { isa = PBXBuildFile; fileRef = DF91AB02124F20E9C5C020FF /* MusicSource.swift */; };
+		8A1F767C6CB6CD53FDD54A81 /* Spectrum.swift for macOS */ = { isa = PBXBuildFile; fileRef = FB4276BAF8CCA5162536C9B2 /* Spectrum.swift */; };
+		0113B2504E345536809CCFF4 /* MusicSource.swift for iOS */ = { isa = PBXBuildFile; fileRef = DF91AB02124F20E9C5C020FF /* MusicSource.swift */; };
+		1B89994A53D48C96BE0B71F8 /* Spectrum.swift for iOS */ = { isa = PBXBuildFile; fileRef = FB4276BAF8CCA5162536C9B2 /* Spectrum.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -65,6 +69,8 @@
 		0E5BF980AFF0F7D337A771CA /* iOS-Info.plist */ = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "iOS-Info.plist"; sourceTree = "<group>"; };
 		DFF14F4C59F0C1156E793A34 /* macOS app */ = { isa = PBXFileReference; explicitFileType = "wrapper.application"; includeInIndex = 0; path = Mochi.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FF4829D3662E40588309CAE5 /* iOS app */ = { isa = PBXFileReference; explicitFileType = "wrapper.application"; includeInIndex = 0; path = Mochi.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DF91AB02124F20E9C5C020FF /* MusicSource.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MusicSource.swift"; sourceTree = "<group>"; };
+		FB4276BAF8CCA5162536C9B2 /* Spectrum.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Spectrum.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -85,7 +91,7 @@
 /* Begin PBXGroup section */
 		FF3D6BD8F1F33D81A3CAF674 /* Sources */ = {
 			isa = PBXGroup;
-			children = (C37EF53B0EFF4C97AA210DD6 /* BluetoothLink.swift */, CCBC55D0A261452600208C3C /* BluetoothProtocol.swift */, 58AADDF0DC0190EBF73A98C4 /* Companion.swift */, 02BAAC42B9B1D5F45B1309DD /* FocusView.swift */, 3E163B04CA4ACC0A442895FF /* MochiApp.swift */, 6248AF7C9CB118D42A7DACFD /* Pages.swift */, F8CA88015C668BC70A4E9969 /* PanelAPI.swift */, BB8C6E4DD7BF1DC7544CC7A2 /* PhotoView.swift */, C49EBC522B556484A9B560BC /* Protocol.swift */, );
+			children = (C37EF53B0EFF4C97AA210DD6 /* BluetoothLink.swift */, CCBC55D0A261452600208C3C /* BluetoothProtocol.swift */, 58AADDF0DC0190EBF73A98C4 /* Companion.swift */, 02BAAC42B9B1D5F45B1309DD /* FocusView.swift */, 3E163B04CA4ACC0A442895FF /* MochiApp.swift */, 6248AF7C9CB118D42A7DACFD /* Pages.swift */, F8CA88015C668BC70A4E9969 /* PanelAPI.swift */, BB8C6E4DD7BF1DC7544CC7A2 /* PhotoView.swift */, C49EBC522B556484A9B560BC /* Protocol.swift */, DF91AB02124F20E9C5C020FF /* MusicSource.swift */, FB4276BAF8CCA5162536C9B2 /* Spectrum.swift */, );
 			sourceTree = "<group>";
 			path = Sources;
 		};
@@ -170,13 +176,13 @@
 		EC11B4BAC44E58CC6DC90190 /* macOS Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (AD30B76B2C43A06DE1DB7AA1 /* BluetoothLink.swift for macOS */, 53C03B2E68C91337F369A50E /* BluetoothProtocol.swift for macOS */, 3BF07E83A789BD3210FD6229 /* Companion.swift for macOS */, 03C177965726AB0232FB021C /* FocusView.swift for macOS */, AFCE9134FE26DB27005752D4 /* MochiApp.swift for macOS */, 2BD449CB7F4C5092189859EF /* Pages.swift for macOS */, 8DF4CCEDB5FFEA51E1350735 /* PanelAPI.swift for macOS */, AAD8632AB41EFD7AF41DB5F2 /* PhotoView.swift for macOS */, B8A541DCBB508195AA769AD4 /* Protocol.swift for macOS */, );
+			files = (AD30B76B2C43A06DE1DB7AA1 /* BluetoothLink.swift for macOS */, 53C03B2E68C91337F369A50E /* BluetoothProtocol.swift for macOS */, 3BF07E83A789BD3210FD6229 /* Companion.swift for macOS */, 03C177965726AB0232FB021C /* FocusView.swift for macOS */, AFCE9134FE26DB27005752D4 /* MochiApp.swift for macOS */, 2BD449CB7F4C5092189859EF /* Pages.swift for macOS */, 8DF4CCEDB5FFEA51E1350735 /* PanelAPI.swift for macOS */, AAD8632AB41EFD7AF41DB5F2 /* PhotoView.swift for macOS */, B8A541DCBB508195AA769AD4 /* Protocol.swift for macOS */, 729A049253DC469685A22DC6 /* MusicSource.swift for macOS */, 8A1F767C6CB6CD53FDD54A81 /* Spectrum.swift for macOS */, );
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		DA06DE69F9F457EC35E2D2A8 /* iOS Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (522AC94028C6BC5E44B8CA06 /* BluetoothLink.swift for iOS */, F7F8B5DE575F3D03DB85A658 /* BluetoothProtocol.swift for iOS */, 8F09623AC1CB01BBB1B652EC /* Companion.swift for iOS */, DBAF29255753A2A83658AFAA /* FocusView.swift for iOS */, 122BD08B3757BF3AE1493861 /* MochiApp.swift for iOS */, 23D193A10006A2C025234B06 /* Pages.swift for iOS */, AEAD27A0BC330788744DBC80 /* PanelAPI.swift for iOS */, 6DC41597F60C9EA5AB21D40F /* PhotoView.swift for iOS */, 34BF3835C9C1679273313012 /* Protocol.swift for iOS */, );
+			files = (522AC94028C6BC5E44B8CA06 /* BluetoothLink.swift for iOS */, F7F8B5DE575F3D03DB85A658 /* BluetoothProtocol.swift for iOS */, 8F09623AC1CB01BBB1B652EC /* Companion.swift for iOS */, DBAF29255753A2A83658AFAA /* FocusView.swift for iOS */, 122BD08B3757BF3AE1493861 /* MochiApp.swift for iOS */, 23D193A10006A2C025234B06 /* Pages.swift for iOS */, AEAD27A0BC330788744DBC80 /* PanelAPI.swift for iOS */, 6DC41597F60C9EA5AB21D40F /* PhotoView.swift for iOS */, 34BF3835C9C1679273313012 /* Protocol.swift for iOS */, 0113B2504E345536809CCFF4 /* MusicSource.swift for iOS */, 1B89994A53D48C96BE0B71F8 /* Spectrum.swift for iOS */, );
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
@@ -188,8 +194,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				GENERATE_INFOPLIST_FILE = "NO";
 				INFOPLIST_FILE = "Resources/macOS-Info.plist";
-				MARKETING_VERSION = "1.1.1";
-				CURRENT_PROJECT_VERSION = "111";
+				MARKETING_VERSION = "1.1.2";
+				CURRENT_PROJECT_VERSION = "112";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.yuyuz1.mochi";
 				PRODUCT_NAME = "Mochi";
 				CODE_SIGN_STYLE = "Automatic";
@@ -207,8 +213,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				GENERATE_INFOPLIST_FILE = "NO";
 				INFOPLIST_FILE = "Resources/macOS-Info.plist";
-				MARKETING_VERSION = "1.1.1";
-				CURRENT_PROJECT_VERSION = "111";
+				MARKETING_VERSION = "1.1.2";
+				CURRENT_PROJECT_VERSION = "112";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.yuyuz1.mochi";
 				PRODUCT_NAME = "Mochi";
 				CODE_SIGN_STYLE = "Automatic";
@@ -226,8 +232,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				GENERATE_INFOPLIST_FILE = "NO";
 				INFOPLIST_FILE = "Resources/iOS-Info.plist";
-				MARKETING_VERSION = "1.1.1";
-				CURRENT_PROJECT_VERSION = "111";
+				MARKETING_VERSION = "1.1.2";
+				CURRENT_PROJECT_VERSION = "112";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.yuyuz1.mochi";
 				PRODUCT_NAME = "Mochi";
 				CODE_SIGN_STYLE = "Automatic";
@@ -246,8 +252,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				GENERATE_INFOPLIST_FILE = "NO";
 				INFOPLIST_FILE = "Resources/iOS-Info.plist";
-				MARKETING_VERSION = "1.1.1";
-				CURRENT_PROJECT_VERSION = "111";
+				MARKETING_VERSION = "1.1.2";
+				CURRENT_PROJECT_VERSION = "112";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.yuyuz1.mochi";
 				PRODUCT_NAME = "Mochi";
 				CODE_SIGN_STYLE = "Automatic";

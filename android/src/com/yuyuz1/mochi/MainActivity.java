@@ -13,6 +13,7 @@ import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.location.LocationManager;
+import android.media.projection.MediaProjectionManager;
 import android.net.*;
 import android.os.*;
 import android.provider.Settings;
@@ -35,7 +36,7 @@ import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.view.ViewGroup.LayoutParams.*;
 
 public final class MainActivity extends Activity {
-    private static final int BLUETOOTH = 11, PHOTO = 12;
+    private static final int BLUETOOTH = 11, PHOTO = 12, AUDIO = 13, PROJECTION = 14;
     private static final String[] PAGES = {"时钟天气", "Mochi", "自定义图片", "番茄钟", "音乐律动"};
     private static final String[] MOODS = {"乖巧", "开心", "好奇", "害羞", "惊讶", "困困"};
     private static final String[] PHASES = {"专注", "短休息", "长休息"};
@@ -63,6 +64,11 @@ public final class MainActivity extends Activity {
     private TextView passwordStatus;
     private Button changePassword;
     private boolean changingPassword;
+    private boolean resumed, microphone = Build.VERSION.SDK_INT < 29;
+    private Button playback, ambient, liveButton;
+    private TextView sourceHint;
+    private String liveMessage;
+    private Music music;
     private final Button[] pages = new Button[5], homes = new Button[3], moods = new Button[6];
     private final Runnable refresh = () -> run(null);
     private final Runnable endScan = () -> {
@@ -118,11 +124,24 @@ public final class MainActivity extends Activity {
         if (panel != null) schedule();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        if (music != null) music.prepare();
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
     @Override protected void onStop() {
         foreground = false;
+        // System permission sheets can cover the activity before it receives a result.
+        if (music != null && !music.awaiting) stopMusic("已离开助手，音乐律动已停止。");
         if (passwordDialog != null) passwordDialog.dismiss();
         if (scan != null) endScan.run();
-        if (!picking) ui.removeCallbacks(refresh);
+        if (!picking && music == null) ui.removeCallbacks(refresh);
         super.onStop();
     }
 
@@ -239,7 +258,7 @@ public final class MainActivity extends Activity {
         if (online) {
             Button leave = button("断开", this::requestLeave);
             row.addView(leave, dp(74), WRAP_CONTENT);
-        } else row.addView(label("v1.1.1", 13, muted, false));
+        } else row.addView(label("v1.1.2", 13, muted, false));
     }
 
     private void welcome(String message) {
@@ -319,6 +338,14 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (request == AUDIO) {
+            if (music == null || !music.awaiting) return;
+            music.awaiting = false;
+            if (results.length != 1 || results[0] != PERMISSION_GRANTED)
+                stopMusic("未获录音权限。可在系统应用设置中授权后重试。");
+            else music.prepare();
+            return;
+        }
         if (request != BLUETOOTH || panel != null || ble != null) return;
         boolean allowed = results.length == permissions.length && results.length > 0;
         for (int value : results) allowed &= value == PERMISSION_GRANTED;
@@ -353,6 +380,7 @@ public final class MainActivity extends Activity {
     }
 
     private void disconnect() {
+        stopMusic(null);
         generation++;
         if (passwordDialog != null) passwordDialog.dismiss();
         changePassword = null;
@@ -462,7 +490,11 @@ public final class MainActivity extends Activity {
             int end = i == 0 ? 3 : 5;
             while (i < end) {
                 int page = i++;
-                pages[page] = cell(row, button(PAGES[page], () -> run(p -> p.mode(page))));
+                pages[page] = cell(row, button(PAGES[page], () -> {
+                    if (writing) return;
+                    if (page != 4) stopMusic(null);
+                    run(p -> p.mode(page));
+                }));
             }
         }
         detail = section();
@@ -660,12 +692,22 @@ public final class MainActivity extends Activity {
             case 4:
                 title(detail, "音乐律动");
                 summary = note(detail, "");
-                note(detail, "16 根频谱柱跟随电脑播放的声音。手机仅切换页面，预览柱为示意。请用 USB 连接 Windows 助手提供音频数据。");
+                LinearLayout sources = add(detail, stack(true), 10);
+                if (Build.VERSION.SDK_INT >= 29)
+                    playback = cell(sources, button("手机播放", () -> selectSource(false)));
+                ambient = cell(sources, button("麦克风", () -> selectSource(true)));
+                sourceHint = note(detail, "");
+                liveButton = primary(detail, "开始律动", this::toggleMusic);
+                note(detail, "手机在本地分析声音，只向小屏发送 16 个频段的强度，不保存录音。离开此画面或将助手切到后台会停止。");
                 break;
         }
     }
 
     private void update(Panel.State state) {
+        if (music != null && (state.mode != 4 || state.live == null
+                || (music.started && !music.id.equals(state.live))
+                || (!state.live.isEmpty() && !music.id.equals(state.live))))
+            stopMusic("小屏已切换画面或音源，本机律动已停止。");
         current = state;
         if (changePassword != null) enable(changePassword, state.apKey && !writing);
         if (state.mode != activePage) {
@@ -702,8 +744,191 @@ public final class MainActivity extends Activity {
                 enable(configure, !state.running() && !state.paused());
                 break;
             case 4:
-                summary.setText(state.playing ? "正在播放" : state.audio ? "等待电脑播放" : "等待 Windows 助手");
+                musicControls();
                 break;
+        }
+    }
+
+    private void selectSource(boolean mic) {
+        if (music != null) return;
+        microphone = mic;
+        liveMessage = null;
+        musicControls();
+    }
+
+    private void musicControls() {
+        if (activePage != 4) return;
+        boolean supported = current.live != null;
+        boolean busy = supported && !current.live.isEmpty() && music == null;
+        if (playback != null) {
+            mark(playback, !microphone);
+            enable(playback, supported && music == null);
+        }
+        mark(ambient, microphone);
+        enable(ambient, supported && music == null);
+        liveButton.setText(music == null ? "开始律动" : music.started ? "停止律动" : "取消");
+        enable(liveButton, music != null || (supported && !busy && !writing));
+        sourceHint.setText(microphone
+                ? "采集周围声音。请用扬声器播放音乐，耳机里的声音通常无法拾取。"
+                : "先让音乐在后台播放，回到这里开始。请按系统提示授权录音和屏幕共享，助手不会读取画面。若播放器禁止采集，可改用麦克风。");
+        if (!supported) summary.setText("请将小屏固件更新至 v1.1.2 或更高版本。当前仅可切换画面。");
+        else if (music != null) summary.setText(!music.started ? "正在准备音源…"
+                : current.playing ? "本机律动中" : "正在传送频谱 · 等待声音");
+        else if (busy) summary.setText("小屏正在接收频谱，当前音源停止后可再次开始。");
+        else if (liveMessage != null) summary.setText(liveMessage);
+        else summary.setText(current.audio ? "电脑正在提供频谱，开始后将使用手机。" : "选择手机音源，或由 Windows 助手提供频谱。");
+    }
+
+    private void toggleMusic() {
+        if (music != null) {
+            stopMusic("已停止本机律动。");
+            return;
+        }
+        if (!resumed || writing || current.live == null || !current.live.isEmpty()) return;
+        liveMessage = null;
+        music = new Music();
+        musicControls();
+        music.prepare();
+        schedule();
+    }
+
+    private void stopMusic(String message) {
+        Music previous = music;
+        music = null;
+        liveMessage = message;
+        if (previous == null) return;
+        previous.close();
+        preview.levels(null);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        musicControls();
+        // A fresh poll reflects release of the previous session before another start.
+        if (foreground && !writing && !polling) {
+            ui.removeCallbacks(refresh);
+            ui.postDelayed(refresh, 200);
+        }
+    }
+
+    /** Each explicit start owns one receiver. Audio callbacks replace one snapshot,
+     * and the panel's serial worker sends at most one frame at a time. */
+    private final class Music extends ResultReceiver implements Runnable {
+        final String id = UUID.randomUUID().toString().substring(0, 8);
+        final Panel link = panel;
+        boolean awaiting, capturing, started, sending;
+        volatile boolean closed;
+        volatile byte[] latest;
+        volatile long lastRead;
+        private byte[] sent, shown;
+        private boolean acquired; // accessed on the serial worker only
+        private AudioInput recorder;
+        private Intent grant;
+        private final Runnable timeout = () -> {
+            if (!closed && !capturing) stopMusic("授权已超时，请重新开始。");
+        };
+
+        Music() {
+            super(null);
+            // A sheet left open in the background must not keep polling the panel forever.
+            ui.postDelayed(timeout, 120000);
+        }
+
+        void prepare() {
+            if (!resumed || awaiting || capturing || closed) return;
+            try {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PERMISSION_GRANTED) {
+                    awaiting = true;
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, AUDIO);
+                    return;
+                }
+                if (!microphone && grant == null) {
+                    awaiting = true;
+                    startActivityForResult(getSystemService(MediaProjectionManager.class)
+                            .createScreenCaptureIntent(), PROJECTION);
+                    return;
+                }
+                capturing = true;
+                ui.removeCallbacks(timeout);
+                lastRead = SystemClock.elapsedRealtime();
+                if (microphone) recorder = new AudioInput(null, this);
+                else {
+                    Intent service = new Intent(MainActivity.this, PlaybackService.class)
+                            .putExtra(PlaybackService.GRANT, grant).putExtra(PlaybackService.RECEIVER, this);
+                    grant = null; // consent is single-use
+                    startForegroundService(service);
+                }
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                ui.post(this);
+            } catch (RuntimeException denied) {
+                stopMusic("无法启动采集，请检查系统权限或更换音源。");
+            }
+        }
+
+        @Override protected void onReceiveResult(int result, Bundle data) {
+            if (closed) return;
+            if (result == AudioInput.LEVELS) {
+                latest = data.getByteArray(AudioInput.BANDS);
+                lastRead = SystemClock.elapsedRealtime();
+            } else ui.post(() -> {
+                if (!closed) stopMusic(result == AudioInput.STOPPED ? "系统已停止共享。"
+                        : "音源不可用，请检查录音权限、其他录音应用或更换音源。");
+            });
+        }
+
+        @Override public void run() {
+            if (closed) return;
+            if (SystemClock.elapsedRealtime() - lastRead > (latest == null ? 5000 : 2200)) {
+                stopMusic("未能读取声音，请检查音源后重试。");
+                return;
+            }
+            byte[] frame = latest;
+            if (frame != null && frame != shown) {
+                preview.levels(frame);
+                shown = frame;
+            }
+            if (frame != null && frame != sent && !sending) {
+                sending = true;
+                io.execute(this::transmit);
+            }
+            ui.postDelayed(this, 50);
+        }
+
+        private void transmit() {
+            if (closed) return;
+            try {
+                if (!acquired) {
+                    link.startLive(id);
+                    acquired = true;
+                }
+                if (closed) return;
+                byte[] frame = latest;
+                link.levels(id, frame);
+                ui.post(() -> {
+                    if (closed) return;
+                    sent = frame;
+                    sending = false;
+                    if (!started) {
+                        started = true;
+                        musicControls();
+                    }
+                });
+            } catch (Exception e) {
+                ui.post(() -> {
+                    if (!closed) stopMusic(e instanceof Panel.Rejected ? e.getMessage()
+                            : "频谱传输中断，请确认连接后重试。");
+                });
+            }
+        }
+
+        void close() {
+            closed = true;
+            ui.removeCallbacks(this);
+            ui.removeCallbacks(timeout);
+            if (recorder != null) recorder.close();
+            if (capturing && !microphone) stopService(new Intent(MainActivity.this, PlaybackService.class));
+            io.execute(() -> {
+                // If START overlapped a cancellation, release its session as well.
+                if (acquired) try { link.stopLive(id); }
+                catch (Exception ignored) { /* The firmware also expires stalled sessions. */ }
+            });
         }
     }
 
@@ -763,6 +988,16 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == PROJECTION) {
+            if (music == null || !music.awaiting || microphone) return;
+            music.awaiting = false;
+            if (result != RESULT_OK || data == null) stopMusic("未授权采集手机播放的声音。可选用麦克风。");
+            else {
+                music.grant = data;
+                music.prepare();
+            }
+            return;
+        }
         if (request != PHOTO) return;
         picking = false;
         if (result != RESULT_OK || data == null || data.getData() == null || panel == null) return;
@@ -845,8 +1080,8 @@ public final class MainActivity extends Activity {
 
     private void schedule() {
         ui.removeCallbacks(refresh);
-        if (panel != null && !writing && (foreground || picking))
-            ui.postDelayed(refresh, current.running() && activePage == 3 ? 1000 : 3000);
+        if (panel != null && !writing && (foreground || picking || music != null))
+            ui.postDelayed(refresh, music != null || (current.running() && activePage == 3) ? 1000 : 3000);
     }
 
     private interface Action { void send(Panel link) throws Exception; }

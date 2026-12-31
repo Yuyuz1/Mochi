@@ -43,7 +43,17 @@ enum BLEMessage {
         case let .brightness(value): return "BRIGHT \(value)"
         case let .timer(action): return "FOCUS \(action.rawValue.uppercased())"
         case let .durations(times): return "FOCUS SET \(times[0]) \(times[1]) \(times[2])"
-        case let .photo(text): return text
+        case .photo, .live:
+            guard let text = try command.body else { throw PanelError.invalid }
+            return text
+        }
+    }
+
+    static func confirmLiveStart(_ reply: String) throws {
+        switch reply {
+        case "LIVE OK": return
+        case "LIVE ERROR": throw PanelError.rejected
+        default: throw PanelError.incompatible
         }
     }
 
